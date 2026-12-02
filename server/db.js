@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizeBaseMapFeatures } from '../shared/base-map.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.resolve(here, '../data');
@@ -22,6 +23,7 @@ db.exec(`
     owner TEXT NOT NULL DEFAULT '地图管理员',
     visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'link', 'public')),
     base_map TEXT NOT NULL DEFAULT 'standard',
+    base_map_features_json TEXT,
     center_lat REAL NOT NULL DEFAULT 31.2304,
     center_lng REAL NOT NULL DEFAULT 121.4737,
     zoom INTEGER NOT NULL DEFAULT 12,
@@ -52,6 +54,7 @@ db.exec(`
     geometry_json TEXT NOT NULL,
     style_json TEXT NOT NULL DEFAULT '{}',
     properties_json TEXT NOT NULL DEFAULT '{}',
+    detail_blocks_json TEXT,
     position INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -110,6 +113,15 @@ db.exec(`
     last_seen_at TEXT NOT NULL,
     ip TEXT NOT NULL DEFAULT '',
     user_agent TEXT NOT NULL DEFAULT ''
+  );
+
+  -- 密码找回令牌只保存摘要。原始令牌仅出现在一次性的邮件链接中。
+  CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT
   );
 
   CREATE TABLE IF NOT EXISTS projects (
@@ -188,6 +200,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_wechat_user_id ON wechat_accounts(user_id);
   CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+  CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_password_reset_expires ON password_reset_tokens(expires_at);
   CREATE INDEX IF NOT EXISTS idx_map_favorites_user_id ON map_favorites(user_id);
 `);
 
@@ -218,6 +232,9 @@ if (!mapColumns.some((column) => column.name === 'created_by_user_id')) {
 }
 if (!mapColumns.some((column) => column.name === 'deleted_at')) {
   db.exec('ALTER TABLE maps ADD COLUMN deleted_at TEXT');
+}
+if (!mapColumns.some((column) => column.name === 'base_map_features_json')) {
+  db.exec('ALTER TABLE maps ADD COLUMN base_map_features_json TEXT');
 }
 const migrateStoryOrder = !mapColumns.some((column) => column.name === 'story_order_json');
 if (migrateStoryOrder) {
@@ -256,6 +273,9 @@ const featureColumns = db.prepare('PRAGMA table_info(features)').all();
 if (!featureColumns.some((column) => column.name === 'properties_json')) {
   db.exec("ALTER TABLE features ADD COLUMN properties_json TEXT NOT NULL DEFAULT '{}'");
 }
+if (!featureColumns.some((column) => column.name === 'detail_blocks_json')) {
+  db.exec('ALTER TABLE features ADD COLUMN detail_blocks_json TEXT');
+}
 if (!featureColumns.some((column) => column.name === 'position')) {
   db.exec(`
     ALTER TABLE features ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
@@ -287,6 +307,20 @@ const parseJson = (value, fallback = {}) => {
     return fallback;
   }
 };
+
+function serializeBaseMapFeatures(map) {
+  const raw = map.base_map_features_json == null
+    ? null
+    : parseJson(map.base_map_features_json, null);
+  map.base_map_features = normalizeBaseMapFeatures(raw);
+  delete map.base_map_features_json;
+  return map;
+}
+
+function featureDescription(feature, detailBlocks) {
+  if (!Array.isArray(detailBlocks)) return feature.description;
+  return detailBlocks.find((block) => block?.type === 'text')?.text || '';
+}
 
 const LEGACY_HOME_SLIDE_IDS = ['legacy-0', 'legacy-1', 'legacy-2'];
 
@@ -439,7 +473,6 @@ function seed() {
   audit('seed', 'database', 'initial', '创建演示地图、图层、要素与用户');
 }
 
-seed();
 
 // 已有库若缺少演示账号密码，补上 admin123，便于本地登录。
 function ensureDemoPasswords() {
@@ -453,7 +486,6 @@ function ensureDemoPasswords() {
   const update = db.prepare('UPDATE users SET password_hash = ? WHERE id = ?');
   for (const row of rows) update.run(hash, row.id);
 }
-ensureDemoPasswords();
 
 function ensureProjects() {
   const created = iso();
@@ -481,7 +513,11 @@ function ensureProjects() {
   }
 }
 
-ensureProjects();
+if (process.env.OPEN_MY_MAP_PUBLIC_PREVIEW !== '1') {
+  seed();
+  ensureDemoPasswords();
+  ensureProjects();
+}
 
 if (migrateLayerKinds) migrateLegacyDirections();
 
@@ -500,7 +536,7 @@ export function listMaps() {
       cover_url: map.cover_stored_name ? `/api/maps/${map.id}/cover?v=${encodeURIComponent(map.cover_stored_name)}` : null,
     };
     delete result.cover_stored_name;
-    return result;
+    return serializeBaseMapFeatures(result);
   });
 }
 
@@ -511,6 +547,7 @@ export function getMap(id) {
     WHERE m.id = ? AND m.deleted_at IS NULL
   `).get(id);
   if (!map) return null;
+  serializeBaseMapFeatures(map);
   map.story_order = parseJson(map.story_order_json, []);
   if (!Array.isArray(map.story_order)) map.story_order = [];
   const layers = db.prepare('SELECT * FROM layers WHERE map_id = ? ORDER BY position, id').all(id);
@@ -543,13 +580,24 @@ export function getMap(id) {
     visible: Boolean(layer.visible),
     style: parseJson(layer.style_json),
     columns: parseJson(layer.columns_json, []),
-    features: featureStmt.all(layer.id).map((feature) => ({
-      ...feature,
-      geometry: parseJson(feature.geometry_json),
-      style: parseJson(feature.style_json),
-      properties: parseJson(feature.properties_json),
-      attachments: attachmentsByFeature.get(feature.id) || [],
-    })),
+    features: featureStmt.all(layer.id).map((feature) => {
+      const detailBlocks = feature.detail_blocks_json == null ? null : parseJson(feature.detail_blocks_json, null);
+      const result = {
+        ...feature,
+        description: featureDescription(feature, detailBlocks),
+        geometry: parseJson(feature.geometry_json),
+        style: parseJson(feature.style_json),
+        properties: parseJson(feature.properties_json),
+        detail_blocks: Array.isArray(detailBlocks) ? detailBlocks : null,
+        attachments: attachmentsByFeature.get(feature.id) || [],
+      };
+      Object.defineProperty(result, '__storedDescription', {
+        value: feature.description,
+        enumerable: false,
+      });
+      delete result.detail_blocks_json;
+      return result;
+    }),
   }));
   map.cover_url = map.cover_stored_name ? `/api/maps/${map.id}/cover?v=${encodeURIComponent(map.cover_stored_name)}` : null;
   delete map.cover_stored_name;
@@ -559,11 +607,12 @@ export function getMap(id) {
 
 export function getMapPreview(id) {
   const map = db.prepare(`
-    SELECT id, base_map, center_lat, center_lng, zoom
+    SELECT id, base_map, base_map_features_json, center_lat, center_lng, zoom
     FROM maps
     WHERE id = ?
   `).get(id);
   if (!map) return null;
+  serializeBaseMapFeatures(map);
 
   const layers = db.prepare(`
     SELECT id, visible, style_json
@@ -1297,7 +1346,7 @@ function visibleMapRows(user, trashed, mapId = null) {
     is_favorite: Boolean(map.is_favorite),
   })).map((map) => {
     delete map.cover_stored_name;
-    return map;
+    return serializeBaseMapFeatures(map);
   });
 }
 
@@ -1674,13 +1723,17 @@ function stableJson(value) {
 function snapshotContent(map) {
   return {
     name: map.name, description: map.description, owner: map.owner, base_map: map.base_map,
+    // Keep checkpoints for maps using the default display compatible across the migration.
+    ...(map.base_map_features == null ? {} : { base_map_features: map.base_map_features }),
     story_order: map.story_order,
     layers: map.layers.map((layer) => ({
       id: layer.id, name: layer.name, kind: layer.kind, visible: layer.visible, position: layer.position,
       style: layer.style, columns: layer.columns, created_at: layer.created_at, version: layer.version,
       features: layer.features.map((feature) => ({
-        id: feature.id, type: feature.type, name: feature.name, description: feature.description,
+        id: feature.id, type: feature.type, name: feature.name,
+        description: feature.__storedDescription ?? feature.description,
         geometry: feature.geometry, style: feature.style, properties: feature.properties, position: feature.position,
+        ...(feature.detail_blocks == null ? {} : { detail_blocks: feature.detail_blocks }),
         created_at: feature.created_at, version: feature.version,
         attachmentIds: feature.attachments.map((attachment) => attachment.id).sort((a, b) => a - b),
       })),
@@ -1763,15 +1816,16 @@ export function restoreContentCheckpoint(mapId, userId, token, expectedFingerpri
       upsertLayer.run(layer.id, mapId, layer.name, layer.kind || 'features', Number(layer.visible), layer.position,
         JSON.stringify(layer.style), JSON.stringify(layer.columns || []), layer.created_at, updated, layer.version + 1);
     }
-    const upsertFeature = db.prepare(`INSERT INTO features (id, layer_id, type, name, description, geometry_json, style_json, properties_json, position, created_at, updated_at, version)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    const upsertFeature = db.prepare(`INSERT INTO features (id, layer_id, type, name, description, geometry_json, style_json, properties_json, detail_blocks_json, position, created_at, updated_at, version)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET layer_id = excluded.layer_id, type = excluded.type, name = excluded.name,
         description = excluded.description, geometry_json = excluded.geometry_json, style_json = excluded.style_json, properties_json = excluded.properties_json,
-        position = excluded.position, updated_at = excluded.updated_at, version = features.version + 1`);
+        detail_blocks_json = excluded.detail_blocks_json, position = excluded.position, updated_at = excluded.updated_at, version = features.version + 1`);
     for (const layer of snapshot.layers) {
       for (const feature of layer.features) {
         upsertFeature.run(feature.id, layer.id, feature.type, feature.name, feature.description,
           JSON.stringify(feature.geometry), JSON.stringify(feature.style), JSON.stringify(feature.properties || {}),
+          feature.detail_blocks == null ? null : JSON.stringify(feature.detail_blocks),
           feature.position, feature.created_at, updated, feature.version + 1);
       }
     }
@@ -1781,8 +1835,10 @@ export function restoreContentCheckpoint(mapId, userId, token, expectedFingerpri
       }
       if (!layerIds.has(layer.id)) db.prepare('DELETE FROM layers WHERE id = ?').run(layer.id);
     }
-    db.prepare('UPDATE maps SET name = ?, description = ?, owner = ?, base_map = ?, story_order_json = ?, updated_at = ?, version = version + 1 WHERE id = ?')
-      .run(snapshot.name, snapshot.description, snapshot.owner, snapshot.base_map, JSON.stringify(snapshot.story_order || []), updated, mapId);
+    db.prepare('UPDATE maps SET name = ?, description = ?, owner = ?, base_map = ?, base_map_features_json = ?, story_order_json = ?, updated_at = ?, version = version + 1 WHERE id = ?')
+      .run(snapshot.name, snapshot.description, snapshot.owner, snapshot.base_map,
+        snapshot.base_map_features == null ? null : JSON.stringify(snapshot.base_map_features),
+        JSON.stringify(snapshot.story_order || []), updated, mapId);
     const map = getMap(mapId);
     return { map, fingerprint: mapContentFingerprint(map) };
   });

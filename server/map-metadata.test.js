@@ -132,6 +132,42 @@ test('map metadata updates persist without weakening editor permissions or map v
       assert.equal(persisted.value.version, editorUpdate.value.version);
     });
 
+    await t.test('basemap themes and selected display features are validated and persisted', async () => {
+      const before = (await request('GET', endpoint, owner.sessionId)).value;
+      assert.equal(before.base_map_features, null);
+      const updated = await request('PATCH', endpoint, owner.sessionId, {
+        base_map: 'wine',
+        base_map_features: ['point', 'bg', 'point'],
+        expectedVersion: before.version,
+      });
+      assert.equal(updated.status, 200);
+      assert.equal(updated.value.base_map, 'wine');
+      assert.deepEqual(updated.value.base_map_features, ['bg', 'point']);
+      assert.equal(Object.hasOwn(updated.value, 'base_map_features_json'), false);
+
+      const hidden = await request('PATCH', endpoint, owner.sessionId, {
+        base_map_features: [], expectedVersion: updated.value.version,
+      });
+      assert.equal(hidden.status, 200);
+      assert.deepEqual(hidden.value.base_map_features, []);
+      const persisted = await request('GET', endpoint, viewer.sessionId);
+      assert.deepEqual(persisted.value.base_map_features, []);
+
+      for (const body of [
+        { base_map: 'macaron' },
+        { base_map: 'darkblue' },
+        { base_map: 'whitesmoke' },
+        { base_map_features: ['road', 'labels'] },
+        { base_map_features: 'road' },
+      ]) {
+        assert.equal((await request('PATCH', endpoint, owner.sessionId, body)).status, 400);
+      }
+      const unchanged = await request('GET', endpoint, owner.sessionId);
+      assert.equal(unchanged.value.base_map, 'wine');
+      assert.deepEqual(unchanged.value.base_map_features, []);
+      assert.equal(unchanged.value.version, hidden.value.version);
+    });
+
     await t.test('viewer and unauthenticated metadata writes are rejected', async () => {
       assert.equal((await request('PATCH', endpoint, viewer.sessionId, { name: 'Viewer write' })).status, 403);
       assert.equal((await request('PATCH', endpoint, null, { name: 'Anonymous write' })).status, 401);

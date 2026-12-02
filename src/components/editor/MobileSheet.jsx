@@ -17,11 +17,12 @@ export default function MobileSheet({
   state = 'half',
   onStateChange,
   onClose,
-  label = '地图内容',
+  label = '',
   className = '',
   lang = 'zh',
 }) {
   const text = (zh, en) => (lang === 'en' ? en : zh);
+  const sheetLabel = label || text('地图内容', 'Map content');
   const [isMobile, setIsMobile] = useState(mobileViewport);
   const [dragHeight, setDragHeight] = useState(null);
   const [dragging, setDragging] = useState(false);
@@ -128,7 +129,7 @@ export default function MobileSheet({
       ref={sheetRef}
       className={`editor-sidebar mobile-sheet mobile-sheet-${STATES[stateIndex]}${dragging ? ' mobile-sheet-dragging' : ''}${className ? ` ${className}` : ''}`}
       style={dragHeight !== null ? { '--sheet-drag-height': `${dragHeight}px` } : undefined}
-      aria-label={label}
+      aria-label={sheetLabel}
       data-testid="mobile-sheet"
       data-sheet-state={STATES[stateIndex]}
     >
@@ -168,7 +169,7 @@ export default function MobileSheet({
           }}
         >
           <span />
-          <b>{label}</b>
+          <b>{sheetLabel}</b>
         </div>
         <div className="mobile-sheet-controls">
           <button

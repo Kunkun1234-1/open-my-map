@@ -1,65 +1,89 @@
-import { ArrowRight, Mail, MapPin, Route, Users } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import AboutMapGuide from './AboutMapGuide.jsx';
+import AboutFilmIndex from './AboutFilmIndex.jsx';
+import AboutPageNav from './AboutPageNav.jsx';
+import AboutOpening from './AboutOpening.jsx';
+import LibraryDialog from './LibraryDialog.jsx';
+import './workspace-about.css';
 
+const heroImage = '/images/about/coastal-road.webp';
 const contactEmail = 'hello@maptalk.example';
-const useCases = [
-  { key: 'places', Icon: MapPin },
-  { key: 'routes', Icon: Route },
-  { key: 'collaboration', Icon: Users },
-];
 
-export default function WorkspaceAbout({ lang, t, onOpenMaps }) {
-  const english = lang === 'en';
+export default function WorkspaceAbout({ t, lang, onNavigate, onMenu, onCreate }) {
+  const [filmStart, setFilmStart] = useState(null);
+  const [filmFailed, setFilmFailed] = useState(false);
+  const playButtonRef = useRef(null);
+  const copy = (key) => t(`dashboard.aboutPage.${key}`);
+
+  const introRef = useRef(null);
+  useEffect(() => {
+    const intro = introRef.current;
+    const observer = new IntersectionObserver(([entry]) => {
+      intro.classList.toggle('is-reading', entry.isIntersecting);
+    }, { threshold: .12 });
+    observer.observe(intro);
+    return () => observer.disconnect();
+  }, []);
+
+  function playFilm(start, trigger) {
+    playButtonRef.current = trigger;
+    setFilmFailed(false);
+    setFilmStart(start);
+  }
+
+  function closeFilm() {
+    setFilmStart(null);
+    requestAnimationFrame(() => playButtonRef.current?.focus({ preventScroll: true }));
+  }
 
   return (
-    <section className="workspace-about" aria-labelledby="workspace-about-heading">
-      <header className="workspace-about-intro">
-        <div className="workspace-about-copy">
-          <h1 id="workspace-about-heading">{t('dashboard.aboutPage.title')}</h1>
-          <p>{t('dashboard.aboutPage.intro')}</p>
-          <div className="workspace-about-actions">
-            <button type="button" className="dashboard-primary" onClick={onOpenMaps}>
-              {t('dashboard.aboutPage.openMaps')}
-              <ArrowRight size={16} aria-hidden="true" />
-            </button>
+    <article className="workspace-about" aria-labelledby="workspace-about-heading">
+      <AboutPageNav t={t} lang={lang} onMenu={onMenu} />
+      <AboutOpening t={t} lang={lang} />
+      <section id="about-manifesto" ref={introRef} className="about-manifesto" aria-labelledby="about-intro-heading">
+        <div className="about-manifesto-spread">
+          <h2 id="about-intro-heading">{copy('title').split('\n').map(line => (
+            <span key={line}><b>{line}</b></span>
+          ))}</h2>
+          <button type="button" className="about-film-preview" aria-label={copy('film')}
+            onClick={event => playFilm(0, event.currentTarget)}>
+            <span className="about-drawing">
+              <img src="/images/about/drawing-a-route.webp" alt="" width="1536" height="1024" loading="lazy" />
+              <svg viewBox="0 0 760 507" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                <path pathLength="1" d="M283 338 C300 330 318 340 330 331 C342 323 337 297 353 282 Q360 277 365 272" />
+                <circle cx="283" cy="338" r="3.2" />
+              </svg>
+            </span>
+          </button>
+          <div className="about-manifesto-note">
+            <p>{copy('intro')}</p>
+            <div className="about-manifesto-links">
+              <button type="button" className="about-library" onClick={() => onNavigate('maps')}>
+                {copy('openMaps')}<ArrowRight size={17} aria-hidden="true" />
+              </button>
+              <a className="about-guide-jump" href="#about-guide">{copy('guide.link')}</a>
+            </div>
           </div>
         </div>
-        <div className="workspace-about-brand">
-          <img
-            className="workspace-about-mark"
-            src={english ? '/images/map-talk-logo-en.svg' : '/images/map-talk-logo-zh.svg'}
-            width="320"
-            height="90"
-            alt={english ? 'Map Talk' : t('common.appName')}
-          />
-        </div>
-      </header>
-
-      <section className="workspace-about-uses" aria-labelledby="workspace-about-uses-title">
-        <h2 id="workspace-about-uses-title">{t('dashboard.aboutPage.uses')}</h2>
-        <ul className="workspace-about-cases">
-          {useCases.map(({ key, Icon }) => (
-            <li key={key}>
-              <Icon size={23} aria-hidden="true" />
-              <h3>{t(`dashboard.aboutPage.${key}.title`)}</h3>
-              <p>{t(`dashboard.aboutPage.${key}.description`)}</p>
-            </li>
-          ))}
-        </ul>
       </section>
 
-      <section className="workspace-about-contact" id="workspace-about-contact" aria-labelledby="workspace-about-contact-title">
-        <div>
-          <h2 id="workspace-about-contact-title">{t('dashboard.aboutPage.contact')}</h2>
-          <p>{t('dashboard.aboutPage.contactDescription')}</p>
-          <p className="workspace-about-contact-note">{t('dashboard.aboutPage.exampleEmail')}</p>
+      <AboutFilmIndex t={t} onPlay={playFilm} />
+
+      <AboutMapGuide t={t} onCreate={onCreate} />
+
+      <footer className="about-contact" id="workspace-about-contact">
+        <h2>{copy('contact')}</h2>
+        <div><a href={`mailto:${contactEmail}`}>{contactEmail} <ArrowUpRight size={14} aria-hidden="true" /></a>
+          <small>{copy('exampleEmail')}</small>
         </div>
-        <div className="workspace-about-actions">
-          <a className="dashboard-primary" href={`mailto:${contactEmail}`}>
-            <Mail size={16} aria-hidden="true" />
-            {contactEmail}
-          </a>
-        </div>
-      </section>
-    </section>
+      </footer>
+
+      {filmStart !== null && <LibraryDialog title={copy('filmTitle')} closeLabel={t('common.close')} onClose={closeFilm}>
+        <video className="about-film" src="/images/about/field-film.mp4" poster={heroImage} aria-label={copy('filmTitle')}
+          controls autoPlay playsInline onLoadedMetadata={event => { event.currentTarget.currentTime = filmStart; }} onError={() => setFilmFailed(true)} />
+        {filmFailed && <p role="alert">{copy('filmError')}</p>}
+      </LibraryDialog>}
+    </article>
   );
 }

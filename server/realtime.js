@@ -215,3 +215,13 @@ export function getRealtimeStats() {
     clients: wss ? wss.clients.size : 0,
   };
 }
+
+export function disconnectRealtimeUser(userId) {
+  if (!wss || !userId) return;
+  for (const socket of wss.clients) {
+    if (socket.user?.id === userId) {
+      leaveRoom(socket);
+      socket.close(4001, 'credentials changed');
+    }
+  }
+}

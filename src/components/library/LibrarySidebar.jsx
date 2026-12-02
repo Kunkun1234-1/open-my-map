@@ -1,3 +1,4 @@
+import BrandLogo from '../BrandLogo.jsx';
 import UserAvatar from '../UserAvatar.jsx';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -9,6 +10,8 @@ import {
 import { navigate } from '../../App.jsx';
 import { LanguageSwitch } from '../../i18n/index.jsx';
 import './sidebar-groups.css';
+
+const PUBLIC_PREVIEW = import.meta.env.MODE === 'public-preview';
 
 function storageKey(userId) {
   return `open-my-map-sidebar-groups:${userId || 'anonymous'}`;
@@ -55,6 +58,7 @@ export default function LibrarySidebar({
   );
   const [manuallyCollapsedProjectId, setManuallyCollapsedProjectId] =
     useState(null);
+  const drawer = mobile || section === 'about';
   const closeRef = useRef(null);
   const loadedStorageKeyRef = useRef(currentStorageKey);
   useEffect(() => {
@@ -67,11 +71,11 @@ export default function LibrarySidebar({
     return () => media.removeEventListener('change', update);
   }, []);
   useEffect(() => {
-    if (!mobile || !open) return;
+    if (!drawer || !open) return;
     const previousFocus = document.activeElement;
     closeRef.current?.focus();
     return () => previousFocus?.focus();
-  }, [mobile, open]);
+  }, [drawer, open]);
   useEffect(() => {
     if (loadedStorageKeyRef.current !== currentStorageKey) return;
     writeGroupState(currentStorageKey, groups);
@@ -94,8 +98,7 @@ export default function LibrarySidebar({
     );
   }, [selectedProjectId]);
   const name = user?.displayName || user?.name || t('library.account');
-  const logoLocale = lang === 'en' ? 'en' : 'zh';
-  const appName = logoLocale === 'en' ? 'Map Talk' : t('common.appName');
+  const appName = lang === 'en' ? 'Map Story' : t('common.appName');
   const toggleProjects = () => {
     const willCollapse = projectsExpanded;
     setManuallyCollapsedProjectId(
@@ -132,7 +135,7 @@ export default function LibrarySidebar({
       <aside
         className={`dashboard-sidebar${open ? ' is-open' : ''}`}
         aria-label={t('library.menu')}
-        inert={mobile && !open}
+        inert={drawer && !open}
       >
         <div className="dashboard-brand-row">
           <button
@@ -141,7 +144,7 @@ export default function LibrarySidebar({
             onClick={() => onNavigate('home')}
             aria-label={t('library.homeAria', { name: appName })}
           >
-            <img className="dashboard-brand-mark" src={`/images/map-talk-logo-${logoLocale}.svg`} width="1706" height="481" alt="" />
+            <BrandLogo className="dashboard-brand-mark" lang={lang} />
           </button>
           <button
             ref={closeRef}
@@ -229,7 +232,7 @@ export default function LibrarySidebar({
         <div className="dashboard-sidebar-bottom">
           <div className="dashboard-sidebar-utilities">
             <LanguageSwitch />
-            {user?.role === 'admin' ? (
+            {!PUBLIC_PREVIEW && user?.role === 'admin' ? (
               <button
                 className="icon-button"
                 onClick={() => navigate('/admin')}

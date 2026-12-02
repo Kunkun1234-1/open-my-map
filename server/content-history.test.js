@@ -122,6 +122,21 @@ test('atomic ordering, uniform styles and conflict-safe content history', { time
     }, { fillColor: '#123456', fillOpacity: 0.4, weight: 2 });
     const feature = (value, featureId) => value.layers.flatMap((layer) => layer.features).find((item) => item.id === featureId);
 
+    await t.test('checkpoints restore basemap theme and display features', async () => {
+      const before = await checkpoint();
+      const changed = await request('PATCH', endpoint, owner.sessionId, {
+        base_map: 'fresh', base_map_features: ['bg', 'road'], expectedFingerprint: before.fingerprint,
+      });
+      assert.equal(changed.status, 200);
+      assert.equal(changed.value.base_map, 'fresh');
+      assert.deepEqual(changed.value.base_map_features, ['bg', 'road']);
+
+      const restored = await restore(before.token, changed.value.contentFingerprint);
+      assert.equal(restored.status, 200);
+      assert.equal(restored.value.map.base_map, 'standard');
+      assert.equal(restored.value.map.base_map_features, null);
+    });
+
     await t.test('ordering persists and rejects incomplete, duplicate or cross-map IDs atomically', async () => {
       let current = await get();
       assert.deepEqual(current.layers[0].features.map((item) => item.position), [0, 1]);

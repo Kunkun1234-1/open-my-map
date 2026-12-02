@@ -65,6 +65,13 @@
 .editor-page .sidebar-bottom { height: 34px; }
 .editor-page .map-account-actions { top: 17px; }
 .editor-page .map-account-actions .apps-grid { display: none; }
+.map-more-menu .editor-menu-language { display: none; }
+.editor-page.story-browsing .map-account-actions { display: flex; top: 16px; }
+.editor-page.story-browsing .map-account-actions > :not(.editor-lang-switch) { display: none; }
+@media (max-width: 1050px) {
+  .editor-page .map-more-menu .editor-menu-language { display: inline-flex; margin: 6px 10px; }
+  .editor-page.story-browsing .map-account-actions .editor-lang-switch { display: inline-flex; }
+}
 @media (max-width: 1050px) and (min-width: 761px) {
   .editor-page { --editor-panel-width: 290px; }
   .editor-page .map-account-actions .editor-lang-switch { display: none; }

@@ -112,7 +112,7 @@ test('protected map previews expose current lightweight geometry to permitted me
 
     await t.test('preview reflects basemap, viewport, ordered geometry, styles and hidden layers', async () => {
       assert.equal((await request('PATCH', `/api/maps/${mapId}`, owner.sessionId, {
-        base_map: 'satellite', center_lat: 30.2741, center_lng: 120.1551, zoom: 14,
+        base_map: 'satellite', base_map_features: ['bg', 'road'], center_lat: 30.2741, center_lng: 120.1551, zoom: 14,
       })).status, 200);
       const firstFeature = await request('POST', `/api/layers/${firstLayerId}/features`, owner.sessionId, {
         name: 'West Lake marker',
@@ -141,10 +141,11 @@ test('protected map previews expose current lightweight geometry to permitted me
 
       const result = await request('GET', endpoint, viewer.sessionId);
       assert.equal(result.status, 200);
-      assert.deepEqual(Object.keys(result.value), ['id', 'base_map', 'center_lat', 'center_lng', 'zoom', 'layers']);
+      assert.deepEqual(Object.keys(result.value), ['id', 'base_map', 'center_lat', 'center_lng', 'zoom', 'base_map_features', 'layers']);
       assert.deepEqual(result.value, {
         id: mapId,
         base_map: 'satellite',
+        base_map_features: ['bg', 'road'],
         center_lat: 30.2741,
         center_lng: 120.1551,
         zoom: 14,

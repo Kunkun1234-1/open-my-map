@@ -1,0 +1,78 @@
+.map-guide {
+  padding: clamp(48px, 7.5vw, 120px) max(var(--about-gutter), calc((100vw - 1480px) / 2));
+  border-top: 1px solid var(--paper-rule);
+  color: var(--paper-ink);
+  background: var(--paper);
+  --guide-red: #a34130;
+}
+.map-guide-heading { margin-bottom: clamp(34px, 4.6vw, 70px); }
+.map-guide-heading h2 { font: 500 clamp(36px, 4.5vw, 76px)/1.1 var(--paper-serif); letter-spacing: -.045em; }
+.map-guide-heading p { margin-top: 12px; font: 400 clamp(14px, 1.35vw, 21px)/1.6 var(--paper-serif); color: var(--paper-muted); }
+.map-guide-spread { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: clamp(24px, 5vw, 82px); align-items: start; }
+.map-guide-plate {
+  position: sticky; top: clamp(65px, 15svh, 150px); min-width: 0;
+  align-self: start; background: var(--paper); z-index: 2;
+}
+.map-guide-art { position: relative; aspect-ratio: 4 / 3; background: var(--paper-raised); }
+.map-guide-art > img,.map-guide-art > svg { display: block; width: 100%; height: 100%; }
+.map-guide-art > img { object-fit: cover; }
+.map-guide-art > svg { position: absolute; inset: 0; pointer-events: none; }
+.map-guide-art path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: var(--route-remaining, 1); }
+.map-guide-route { stroke: var(--guide-red); stroke-width: 7; }
+.map-guide-route-bed { stroke: #fff5df; stroke-width: 13; }
+.map-guide-pin { opacity: 0; }
+.map-guide-pin.is-marked { opacity: 1; }
+.map-guide-pin circle { fill: var(--guide-red); stroke: #fff7e7; stroke-width: 5; }
+.map-guide-pin text { fill: #32261f; stroke: #fff7e7; stroke-width: 7px; paint-order: stroke; stroke-linejoin: round; font: 600 32px var(--paper-serif); }
+.map-guide-readonly {
+  position: absolute; bottom: 12px; right: 12px;
+  display: inline-flex; align-items: center; gap: 6px; background: var(--paper);
+  padding: 5px 8px; color: var(--paper-ink); font-size: 12px;
+}
+.map-guide-plate figcaption {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-height: 56px; padding-block: 8px; border-bottom: 1px solid var(--paper-outline);
+}
+.map-guide-plate figcaption > span { font: 500 clamp(16px, 1.55vw, 26px)/1.3 var(--paper-serif); }
+.map-guide-plate figcaption small { display: inline-block; margin-inline-start: 9px; color: var(--paper-muted); font: 400 11px/1.4 var(--paper-mono); }
+.map-guide-plate nav { display: flex; align-items: center; gap: 4px; }
+.map-guide-plate nav button { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--paper-rule); background: transparent; color: inherit; }
+.map-guide-plate nav button:disabled { opacity: .35; }
+.map-guide-plate nav button:hover:not(:disabled) { background: var(--paper-hover); }
+.map-guide-counter { padding-inline: 4px; white-space: nowrap; color: var(--paper-muted); font: 11px var(--paper-mono); }
+.map-guide-steps { list-style: none; padding: 0; margin: 0; }
+.map-guide-steps li {
+  position: relative; padding: 0 0 42px 54px; min-height: clamp(236px, 36svh, 360px);
+}
+.map-guide-steps li:last-child { min-height: 55svh; }
+.map-guide-station {
+  position: absolute; top: 0; left: 4px; width: 30px; height: 30px; border: 1px solid var(--paper-outline);
+  display: grid; place-items: center; border-radius: 50%; background: var(--paper); color: var(--paper-muted); font: 11px var(--paper-mono);
+}
+.map-guide-steps .is-visited .map-guide-station { color: var(--guide-red); border-color: var(--guide-red); }
+.map-guide-steps [aria-current='step'] .map-guide-station { background: var(--guide-red); color: #fffaef; }
+.map-guide-thread { position: absolute; top: 15px; left: 0; width: 38px; height: 100%; fill: none; pointer-events: none; }
+.map-guide-thread path { stroke: var(--paper-rule); stroke-width: 1.3; vector-effect: non-scaling-stroke; }
+.map-guide-thread .map-guide-ink { stroke: var(--guide-red); clip-path: inset(0 -2px calc(var(--remaining, 1) * 100%) -2px) fill-box; }
+.map-guide-steps h3 { margin: 0; font: 500 clamp(22px, 2.45vw, 39px)/1.2 var(--paper-serif); letter-spacing: -.035em; }
+.map-guide-steps p { margin: 13px 0 0; font-size: clamp(14px, 1.25vw, 18px); line-height: 1.8; max-width: 44ch; color: var(--paper-muted); }
+.about-manifesto-links { display: flex; align-items: baseline; gap: 22px; flex-wrap: wrap; }
+.about-guide-jump { color: var(--paper-muted); font: 13px/1.5 system-ui,sans-serif; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+@media (prefers-reduced-motion: no-preference) { .map-guide-pin { transition: opacity .35s ease; } }
+@media (min-width: 721px) and (max-height: 680px) {
+  .map-guide-plate { top: 48px; max-width: calc((100svh - 120px) * 1.333); }
+}
+@media (max-width: 720px) {
+  .map-guide { padding: 46px 20px 20px; }
+  .map-guide-heading { margin-bottom: 18px; }
+  .map-guide-spread { display: block; }
+  .map-guide-plate { top: 0; padding-top: 8px; }
+  .map-guide-steps { margin-top: 22px; }
+  .map-guide-art { aspect-ratio: 1.62; max-height: 32svh; }
+  .map-guide-plate figcaption { min-height: 42px; padding: 5px 0; }
+  .map-guide-plate figcaption small { display: block; margin: 2px 0 0; font-size: 10px; }
+  .map-guide-pin text { font-size: 52px; }
+  .map-guide-steps li { min-height: 34svh; padding-inline-start: 48px; }
+  .map-guide-steps li:last-child { min-height: 58svh; }
+  .map-guide-steps p { margin-top: 9px; }
+}

@@ -29,15 +29,21 @@ import {
 } from './db.js';
 import {
   loadSession, loginWithEmail, logoutSession, registerUser, updateProfile, changePassword,
-  mySessions, requireUser, revokeAllSessions,
+  mySessions, requireUser, revokeAllSessions, requestPasswordReset, resetPasswordWithToken,
 } from './auth.js';
-import { attachRealtime, broadcastMapOp, createMapOp } from './realtime.js';
+import { attachRealtime, broadcastMapOp, createMapOp, disconnectRealtimeUser } from './realtime.js';
+import { createPublicPreviewAMapProxy, loadPublicPreviewAMapCredentials } from './preview-amap.js';
+import { getPasswordResetDelivery } from './password-reset-mail.js';
+import { BASE_MAP_FEATURES, BASE_MAP_KEYS, normalizeBaseMapFeatures } from '../shared/base-map.js';
+import { readFeatureDetailCanvasPosition } from '../shared/feature-details.js';
 
 const app = express();
+const publicPreview = process.env.OPEN_MY_MAP_PUBLIC_PREVIEW === '1';
+const host = publicPreview ? '127.0.0.1' : '0.0.0.0';
 const port = Number(process.env.PORT || 4173);
 const ADMIN_KEY = process.env.OPEN_MY_MAP_ADMIN_KEY || 'omm-admin-2026';
 const here = path.dirname(fileURLToPath(import.meta.url));
-const dist = path.resolve(here, '../dist');
+const dist = path.resolve(here, publicPreview ? '../data/public-preview/site' : '../dist');
 const uploadsDir = process.env.UPLOAD_DIR || path.resolve(here, '../data/uploads');
 const uploadTempDir = process.env.UPLOAD_TEMP_DIR || path.resolve(here, '../data/.upload-tmp');
 const coversDir = process.env.COVER_DIR || path.resolve(uploadsDir, '../covers');
@@ -52,6 +58,11 @@ const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 const MAX_HOME_BACKGROUND_BYTES = 10 * 1024 * 1024;
 const MAX_MAP_NAME_LENGTH = 120;
 const MAX_MAP_DESCRIPTION_LENGTH = 2000;
+const MAX_DETAIL_BLOCKS = 60;
+const MAX_DETAIL_TEXT_LENGTH = 20_000;
+const MAX_DETAIL_CAPTION_LENGTH = 500;
+const MAX_DETAIL_TEXT_RUNS = 1000;
+const detailBlockIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 const supportedMediaTypes = new Set([
   'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif',
   'video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v',
@@ -72,7 +83,19 @@ mkdirSync(avatarsDir, { recursive: true });
 mkdirSync(homeBackgroundsDir, { recursive: true });
 
 app.disable('x-powered-by');
-app.use(cors());
+if (publicPreview) {
+  app.use('/api', (_req, res, next) => {
+    res.set('Cache-Control', 'private, no-store');
+    next();
+  });
+  app.use(['/admin', '/api/admin'], (_req, res) => res.sendStatus(404));
+  const credentials = loadPublicPreviewAMapCredentials();
+  if (credentials.key && credentials.securityJsCode) {
+    app.use('/_AMapService', createPublicPreviewAMapProxy(credentials));
+  }
+} else {
+  app.use(cors());
+}
 app.use(express.json({ limit: '12mb' }));
 // 所有请求注入当前会话/用户。
 app.use(loadSession);
@@ -175,6 +198,117 @@ function httpError(message, status = 400) {
   const error = new Error(message);
   error.status = status;
   return error;
+}
+
+function validateDetailBlocks(value, featureId = null) {
+  if (value === null) return null;
+  if (!Array.isArray(value)) throw httpError('图文详情必须是数组或 null');
+  if (value.length > MAX_DETAIL_BLOCKS) throw httpError(`图文详情不能超过 ${MAX_DETAIL_BLOCKS} 个内容块`);
+  const imageAttachments = new Set(featureId ? db.prepare(
+    "SELECT id FROM attachments WHERE feature_id = ? AND kind = 'image'",
+  ).all(featureId).map((row) => row.id) : []);
+  const ids = new Set();
+  return value.map((block) => {
+    if (!block || typeof block !== 'object' || Array.isArray(block)) throw httpError('图文详情内容块格式无效');
+    const blockId = typeof block.id === 'string' ? block.id : '';
+    if (!detailBlockIdPattern.test(blockId)) throw httpError('图文详情内容块 id 格式无效');
+    if (ids.has(blockId)) throw httpError('图文详情内容块 id 不能重复');
+    ids.add(blockId);
+    if (block.type === 'text') {
+      if (typeof block.text !== 'string') throw httpError('文字内容块必须包含 text');
+      if (block.text.length > MAX_DETAIL_TEXT_LENGTH) throw httpError(`单个文字内容块不能超过 ${MAX_DETAIL_TEXT_LENGTH} 个字符`);
+      const canvas = readFeatureDetailCanvasPosition(block.canvas);
+      if (Object.hasOwn(block, 'canvas') && !canvas) throw httpError('文字内容块画布位置无效');
+      const result = { id: blockId, type: 'text', text: block.text, ...(canvas ? { canvas } : {}) };
+      if (Object.hasOwn(block, 'runs')) {
+        if (!Array.isArray(block.runs) || block.runs.length > MAX_DETAIL_TEXT_RUNS) {
+          throw httpError(`文字内容块格式不能超过 ${MAX_DETAIL_TEXT_RUNS} 段`);
+        }
+        const runs = block.runs.map((run) => {
+          if (!run || typeof run !== 'object' || Array.isArray(run) || typeof run.text !== 'string') {
+            throw httpError('文字格式段必须包含 text');
+          }
+          for (const key of ['bold', 'italic', 'underline']) {
+            if (Object.hasOwn(run, key) && typeof run[key] !== 'boolean') throw httpError('文字格式标记必须是布尔值');
+          }
+          return {
+            text: run.text,
+            ...(run.bold === true ? { bold: true } : {}),
+            ...(run.italic === true ? { italic: true } : {}),
+            ...(run.underline === true ? { underline: true } : {}),
+          };
+        });
+        if (runs.map((run) => run.text).join('') !== block.text) throw httpError('文字格式段必须与正文内容一致');
+        result.runs = runs;
+      }
+      return result;
+    }
+    if (block.type !== 'images' || !Array.isArray(block.images) || block.images.length < 1 || block.images.length > 2) {
+      throw httpError('图片内容块必须包含 1 到 2 张图片');
+    }
+    return {
+      id: blockId,
+      type: 'images',
+      images: block.images.map((image) => {
+        if (!image || typeof image !== 'object' || Array.isArray(image)) throw httpError('图片内容格式无效');
+        if (!Number.isSafeInteger(image.attachmentId) || image.attachmentId <= 0 || !imageAttachments.has(image.attachmentId)) {
+          throw httpError('图文详情只能使用当前要素已上传的图片');
+        }
+        if (typeof image.caption !== 'string') throw httpError('图片图注必须是字符串');
+        if (image.caption.length > MAX_DETAIL_CAPTION_LENGTH) throw httpError(`图片图注不能超过 ${MAX_DETAIL_CAPTION_LENGTH} 个字符`);
+        if (Object.hasOwn(image, 'width') && (!Number.isInteger(image.width) || image.width < 25 || image.width > 100)) {
+          throw httpError('图片宽度必须是 25 到 100 的整数');
+        }
+        const canvas = readFeatureDetailCanvasPosition(image.canvas);
+        if (Object.hasOwn(image, 'canvas') && !canvas) throw httpError('图片画布位置无效');
+        return {
+          attachmentId: image.attachmentId,
+          caption: image.caption,
+          ...(Object.hasOwn(image, 'width') ? { width: image.width } : {}),
+          ...(canvas ? { canvas } : {}),
+        };
+      }),
+    };
+  });
+}
+
+function detailDescription(blocks) {
+  return Array.isArray(blocks) ? blocks.find((block) => block.type === 'text')?.text || '' : null;
+}
+
+function validateFeatureDescription(value) {
+  if (typeof value !== 'string') throw httpError('说明必须是字符串');
+  return value;
+}
+
+function updateDetailDescription(rawValue, description) {
+  if (rawValue == null) return null;
+  const blocks = JSON.parse(rawValue);
+  if (!Array.isArray(blocks)) return null;
+  if (description.length > MAX_DETAIL_TEXT_LENGTH) throw httpError(`说明不能超过 ${MAX_DETAIL_TEXT_LENGTH} 个字符`);
+  const textIndex = blocks.findIndex((block) => block?.type === 'text');
+  if (textIndex < 0) {
+    if (!description) return blocks;
+    if (blocks.length >= MAX_DETAIL_BLOCKS) throw httpError(`图文详情不能超过 ${MAX_DETAIL_BLOCKS} 个内容块`);
+    return [{ id: 'legacy-description-' + crypto.randomUUID(), type: 'text', text: description }, ...blocks];
+  }
+  if (blocks[textIndex].text === description) return blocks;
+  return blocks.map((block, index) => {
+    if (index !== textIndex) return block;
+    const { runs: _runs, ...plainBlock } = block;
+    return { ...plainBlock, text: description };
+  });
+}
+
+function removeAttachmentFromDetailBlocks(rawValue, attachmentId) {
+  if (rawValue == null) return null;
+  const blocks = JSON.parse(rawValue);
+  if (!Array.isArray(blocks)) return null;
+  return blocks.flatMap((block) => {
+    if (block?.type !== 'images' || !Array.isArray(block.images)) return [block];
+    const images = block.images.filter((image) => image?.attachmentId !== attachmentId);
+    return images.length ? [{ ...block, images }] : [];
+  });
 }
 
 function readExpectedVersion(req) {
@@ -366,6 +500,18 @@ function mapMetadataInput(body) {
     if (metadata.description.length > MAX_MAP_DESCRIPTION_LENGTH) {
       throw httpError(`地图描述不能超过 ${MAX_MAP_DESCRIPTION_LENGTH} 个字符`);
     }
+  }
+  if (Object.hasOwn(body || {}, 'base_map')) {
+    if (typeof body.base_map !== 'string' || !BASE_MAP_KEYS.includes(body.base_map)) {
+      throw httpError('不支持的底图样式');
+    }
+    metadata.base_map = body.base_map;
+  }
+  if (Object.hasOwn(body || {}, 'base_map_features')) {
+    if (!Array.isArray(body.base_map_features) || body.base_map_features.some((feature) => !BASE_MAP_FEATURES.includes(feature))) {
+      throw httpError('地图显示内容必须是有效的要素数组');
+    }
+    metadata.base_map_features = normalizeBaseMapFeatures(body.base_map_features);
   }
   return metadata;
 }
@@ -664,6 +810,38 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
     res.status(error.status || 400).json({ error: error.message });
   }
 }));
+
+app.post('/api/auth/forgot-password', asyncRoute(async (req, res) => {
+  try {
+    // Express only honors forwarded addresses when a trusted proxy is configured.
+    const ipAddress = String(req.ip || req.socket?.remoteAddress || '').trim();
+    await requestPasswordReset(req.body?.email, {
+      deliver: getPasswordResetDelivery(),
+      ipAddress,
+    });
+    res.status(202).json({ ok: true });
+  } catch (error) {
+    if ([429, 503].includes(error.status)) {
+      return res.status(error.status).json({ error: error.message, code: error.code });
+    }
+    console.error('Password reset request failed');
+    res.status(500).json({ error: '密码找回请求处理失败' });
+  }
+}));
+
+app.post('/api/auth/reset-password', (req, res) => {
+  try {
+    const result = resetPasswordWithToken(req.body?.token, req.body?.password);
+    disconnectRealtimeUser(result.userId);
+    res.json({ ok: true });
+  } catch (error) {
+    if (error.status === 400) {
+      return res.status(400).json({ error: error.message, ...(error.code ? { code: error.code } : {}) });
+    }
+    console.error('Password reset failed');
+    res.status(500).json({ error: '密码重置失败' });
+  }
+});
 
 app.post('/api/auth/logout', (req, res) => {
   if (req.sessionId) logoutSession(req.sessionId);
@@ -1028,13 +1206,14 @@ app.patch('/api/maps/:mapId', (req, res) => {
   } catch (error) {
     return res.status(error.status || 400).json({ error: error.message });
   }
-  const allowed = ['name', 'description', 'owner', 'visibility', 'base_map', 'center_lat', 'center_lng', 'zoom'];
+  const allowed = ['name', 'description', 'owner', 'visibility', 'base_map', 'base_map_features', 'center_lat', 'center_lng', 'zoom'];
   const fields = [];
   const values = [];
   for (const key of allowed) {
     if (Object.hasOwn(req.body, key)) {
-      fields.push(`${key} = ?`);
-      values.push(Object.hasOwn(metadata, key) ? metadata[key] : req.body[key]);
+      fields.push(`${key === 'base_map_features' ? 'base_map_features_json' : key} = ?`);
+      const value = Object.hasOwn(metadata, key) ? metadata[key] : req.body[key];
+      values.push(key === 'base_map_features' ? JSON.stringify(value) : value);
     }
   }
   if (fields.length) {
@@ -1250,10 +1429,12 @@ function createFeature(layerId, payload) {
   const layer = db.prepare('SELECT columns_json FROM layers WHERE id = ?').get(layerId);
   if (!layer) throw httpError('图层不存在', 404);
   const properties = validateFeatureProperties(payload.properties ?? {}, JSON.parse(layer.columns_json || '[]'));
+  const detailBlocks = Object.hasOwn(payload, 'detail_blocks') ? validateDetailBlocks(payload.detail_blocks) : null;
+  const description = detailBlocks == null ? String(payload.description || '') : detailDescription(detailBlocks);
   const result = db.prepare(`
-    INSERT INTO features (layer_id, type, name, description, geometry_json, style_json, properties_json, position, created_at, updated_at, version)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-  `).run(layerId, type, String(payload.name || '无标题要素').slice(0, 180), String(payload.description || ''), JSON.stringify(geometry), JSON.stringify(payload.style || {}), JSON.stringify(properties), position, created, created);
+    INSERT INTO features (layer_id, type, name, description, geometry_json, style_json, properties_json, detail_blocks_json, position, created_at, updated_at, version)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+  `).run(layerId, type, String(payload.name || '无标题要素').slice(0, 180), description, JSON.stringify(geometry), JSON.stringify(payload.style || {}), JSON.stringify(properties), detailBlocks == null ? null : JSON.stringify(detailBlocks), position, created, created);
   return Number(result.lastInsertRowid);
 }
 
@@ -1318,10 +1499,30 @@ app.patch('/api/features/:featureId', (req, res) => {
     const patch = validateFeatureProperties(req.body.properties, sourceColumns, { partial: true });
     nextProperties = { ...nextProperties, ...patch };
   }
-  for (const key of ['name', 'description']) {
-    if (Object.hasOwn(req.body, key)) {
-      fields.push(`${key} = ?`);
-      values.push(req.body[key]);
+  if (Object.hasOwn(req.body, 'name')) {
+    fields.push('name = ?');
+    values.push(req.body.name);
+  }
+  let nextDetailBlocks;
+  if (Object.hasOwn(req.body, 'detail_blocks')) {
+    nextDetailBlocks = validateDetailBlocks(req.body.detail_blocks, featureId);
+    fields.push('detail_blocks_json = ?');
+    values.push(nextDetailBlocks == null ? null : JSON.stringify(nextDetailBlocks));
+    if (nextDetailBlocks !== null) {
+      fields.push('description = ?');
+      values.push(detailDescription(nextDetailBlocks));
+    } else if (Object.hasOwn(req.body, 'description')) {
+      fields.push('description = ?');
+      values.push(validateFeatureDescription(req.body.description));
+    }
+  } else if (Object.hasOwn(req.body, 'description')) {
+    const description = validateFeatureDescription(req.body.description);
+    nextDetailBlocks = updateDetailDescription(feature.detail_blocks_json, description);
+    fields.push('description = ?');
+    values.push(description);
+    if (nextDetailBlocks !== null) {
+      fields.push('detail_blocks_json = ?');
+      values.push(JSON.stringify(nextDetailBlocks));
     }
   }
   if (Object.hasOwn(req.body, 'geometry')) {
@@ -1406,7 +1607,7 @@ app.post('/api/features/:featureId/move', (req, res) => {
   res.json(map);
 });
 
-app.post('/api/features/:featureId/attachments', mediaUpload.array('files', MAX_FILES_PER_UPLOAD), asyncRoute(async (req, res) => {
+app.post('/api/features/:featureId/attachments', requireUser, mediaUpload.array('files', MAX_FILES_PER_UPLOAD), asyncRoute(async (req, res) => {
   const featureId = id(req.params.featureId);
   const files = Array.isArray(req.files) ? req.files : [];
   const feature = db.prepare(`
@@ -1499,9 +1700,20 @@ app.delete('/api/attachments/:attachmentId', (req, res) => {
   `).get(attachmentId);
   if (!attachment) return notFound(res, '附件不存在');
   if (!assertEditor(req, res, attachment.map_id)) return;
-  db.prepare('DELETE FROM attachments WHERE id = ?').run(attachmentId);
-  db.prepare('UPDATE maps SET updated_at = ?, version = version + 1 WHERE id = ?').run(now(), attachment.map_id);
-  db.prepare('UPDATE features SET version = version + 1, updated_at = ? WHERE id = ?').run(now(), attachment.feature_id);
+  const feature = db.prepare('SELECT detail_blocks_json FROM features WHERE id = ?').get(attachment.feature_id);
+  const detailBlocks = removeAttachmentFromDetailBlocks(feature?.detail_blocks_json, attachmentId);
+  const updatedAt = now();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare('DELETE FROM attachments WHERE id = ?').run(attachmentId);
+    db.prepare('UPDATE maps SET updated_at = ?, version = version + 1 WHERE id = ?').run(updatedAt, attachment.map_id);
+    db.prepare('UPDATE features SET detail_blocks_json = ?, version = version + 1, updated_at = ? WHERE id = ?')
+      .run(detailBlocks == null ? null : JSON.stringify(detailBlocks), updatedAt, attachment.feature_id);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
   audit('delete', 'attachment', attachmentId, `从“${attachment.feature_name}”删除附件`);
   deleteStoredFiles([attachment]);
   const map = getMap(attachment.map_id);
@@ -1711,7 +1923,10 @@ app.delete('/api/admin/imports/:importId', (req, res) => {
 
 if (existsSync(dist)) {
   app.use(express.static(dist, { maxAge: '1h' }));
-  app.get(/.*/, (req, res, next) => {
+  const pages = publicPreview
+    ? /^\/(?:login|forgot-password|reset-password|me|maps\/\d+|view\/[\w-]+)?\/?$/
+    : /.*/;
+  app.get(pages, (req, res, next) => {
     if (req.path.startsWith('/api/')) return next();
     res.sendFile(path.join(dist, 'index.html'));
   });
@@ -1740,6 +1955,6 @@ app.use((error, req, res, next) => {
 
 const server = http.createServer(app);
 attachRealtime(server);
-server.listen(port, '0.0.0.0', () => {
-  console.log(`Open My Map server listening on http://0.0.0.0:${port}`);
+server.listen(port, host, () => {
+  console.log(`Open My Map server listening on http://${host}:${server.address().port}`);
 });

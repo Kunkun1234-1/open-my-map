@@ -1,3 +1,4 @@
+import BrandLogo from '../BrandLogo.jsx';
 import { useMemo } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import WorkspaceFolio from './WorkspaceFolio.jsx';
@@ -42,7 +43,7 @@ export default function HomeOverview({ maps, projects, user, query, loading, lan
                       ))}
                       <button type="button" className="workspace-more-folio" onClick={onMore}>
                         <span className="workspace-folio-image workspace-more-art" aria-hidden="true">
-                          <img src={lang === 'en' ? '/images/map-talk-logo-en.svg' : '/images/map-talk-logo-zh.svg'} alt="" width="1706" height="481" />
+                          <BrandLogo lang={lang} />
                         </span>
                         <span className="workspace-folio-title">
                           <span>{t(more)}</span>

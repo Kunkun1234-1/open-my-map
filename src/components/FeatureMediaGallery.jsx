@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { useI18n } from '../i18n/index.jsx';
 import './feature-media-gallery.css';
 
 export const MAX_ATTACHMENTS_PER_FEATURE = 12;
@@ -18,32 +19,34 @@ export function formatFileSize(bytes = 0) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function validateMediaSelection(fileList, existingCount = 0) {
+export function validateMediaSelection(fileList, existingCount = 0, lang = 'zh') {
   const files = Array.from(fileList || []);
   if (!files.length) return [];
-  if (files.length > MAX_FILES_PER_UPLOAD) throw new Error(`每次最多上传 ${MAX_FILES_PER_UPLOAD} 个文件`);
-  if (existingCount + files.length > MAX_ATTACHMENTS_PER_FEATURE) throw new Error(`每个地点最多保存 ${MAX_ATTACHMENTS_PER_FEATURE} 个附件`);
+  if (files.length > MAX_FILES_PER_UPLOAD) throw new Error(lang === 'en' ? `Upload up to ${MAX_FILES_PER_UPLOAD} files at a time.` : `每次最多上传 ${MAX_FILES_PER_UPLOAD} 个文件`);
+  if (existingCount + files.length > MAX_ATTACHMENTS_PER_FEATURE) throw new Error(lang === 'en' ? `Each place can have up to ${MAX_ATTACHMENTS_PER_FEATURE} attachments.` : `每个地点最多保存 ${MAX_ATTACHMENTS_PER_FEATURE} 个附件`);
 
   for (const file of files) {
     const extension = file.name.split('.').pop()?.toLowerCase() || '';
     const isImage = file.type.startsWith('image/') || IMAGE_EXTENSIONS.has(extension);
     const isVideo = file.type.startsWith('video/') || VIDEO_EXTENSIONS.has(extension);
-    if (!isImage && !isVideo) throw new Error(`“${file.name}”不是支持的图片或视频`);
+    if (!isImage && !isVideo) throw new Error(lang === 'en' ? `“${file.name}” is not a supported image or video file.` : `“${file.name}”不是支持的图片或视频`);
     const limit = isImage ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
-    if (file.size > limit) throw new Error(`“${file.name}”超过${isImage ? '图片 15 MB' : '视频 100 MB'}限制`);
+    if (file.size > limit) throw new Error(lang === 'en' ? `“${file.name}” exceeds the ${isImage ? '15 MB image' : '100 MB video'} limit.` : `“${file.name}”超过${isImage ? '图片 15 MB' : '视频 100 MB'}限制`);
   }
   return files;
 }
 
 export default function FeatureMediaGallery({
   attachments = [],
-  featureName = '地点',
+  featureName,
   compact = false,
   editable = false,
   deleteDisabled = false,
   deletingId = null,
   onDelete,
 }) {
+  const { t } = useI18n();
+  const name = featureName || t('editor.selectedPlace');
   const [activeImageId, setActiveImageId] = useState(null);
   const triggerRef = useRef(null);
   const dialogRef = useRef(null);
@@ -126,38 +129,38 @@ export default function FeatureMediaGallery({
             <button
               type="button"
               className="feature-media-open"
-              aria-label={`查看大图 ${attachment.original_name}`}
+              aria-label={t('media.view', { file: attachment.original_name })}
               onClick={(event) => {
                 triggerRef.current = event.currentTarget;
                 setActiveImageId(attachment.id);
               }}
             >
-              <img src={attachment.url} alt={`${featureName} · ${attachment.original_name}`} loading="lazy" decoding="async" />
+              <img src={attachment.url} alt={`${name} · ${attachment.original_name}`} loading="lazy" decoding="async" />
             </button>
           ) : (
-            <video src={attachment.url} controls playsInline preload="metadata" aria-label={`${featureName} · ${attachment.original_name}`} />
+            <video src={attachment.url} controls playsInline preload="metadata" aria-label={`${name} · ${attachment.original_name}`} />
           )}
           {!compact ? <div className="feature-media-meta"><span title={attachment.original_name}>{attachment.original_name}</span><small>{formatFileSize(attachment.size_bytes)}</small></div> : null}
           {editable ? (
-            <button type="button" className="feature-media-delete" onClick={() => onDelete?.(attachment)} disabled={deleteDisabled || deletingId === attachment.id} aria-label={`删除附件 ${attachment.original_name}`} title="删除附件">
+            <button type="button" className="feature-media-delete" onClick={() => onDelete?.(attachment)} disabled={deleteDisabled || deletingId === attachment.id} aria-label={t('media.remove', { file: attachment.original_name })} title={t('media.delete')}>
               <X size={12} strokeWidth={1.5} />
             </button>
           ) : null}
         </article>
       ))}
-      {remaining > 0 ? <span className="feature-media-more">另有 {remaining} 项</span> : null}
+      {remaining > 0 ? <span className="feature-media-more">{t('media.more', { n: remaining })}</span> : null}
       {activeImage && typeof document !== 'undefined' ? createPortal(
         <div className="feature-media-lightbox" onMouseDown={(event) => { if (event.target === event.currentTarget) closeLightbox(); }}>
-          <section ref={dialogRef} className="feature-media-lightbox-dialog" role="dialog" aria-modal="true" aria-label={`${featureName} · 图片查看`}>
+          <section ref={dialogRef} className="feature-media-lightbox-dialog" role="dialog" aria-modal="true" aria-label={t('media.viewer', { name })}>
             <header>
               <strong title={activeImage.original_name}>{activeImage.original_name}</strong>
               <span>{images.findIndex((attachment) => attachment.id === activeImage.id) + 1} / {images.length}</span>
-              <button ref={closeRef} type="button" onClick={closeLightbox} aria-label="关闭大图 / Close image" title="关闭"><X size={22} /></button>
+              <button ref={closeRef} type="button" onClick={closeLightbox} aria-label={t('media.close')} title={t('common.close')}><X size={22} /></button>
             </header>
             <div className="feature-media-lightbox-stage">
-              {images.length > 1 ? <button type="button" className="feature-media-lightbox-previous" onClick={() => moveLightbox(-1)} aria-label="上一张图片 / Previous image" title="上一张"><ChevronLeft size={28} /></button> : null}
-              <img src={activeImage.url} alt={`${featureName} · ${activeImage.original_name}`} />
-              {images.length > 1 ? <button type="button" className="feature-media-lightbox-next" onClick={() => moveLightbox(1)} aria-label="下一张图片 / Next image" title="下一张"><ChevronRight size={28} /></button> : null}
+              {images.length > 1 ? <button type="button" className="feature-media-lightbox-previous" onClick={() => moveLightbox(-1)} aria-label={t('media.prev')} title={t('media.prev')}><ChevronLeft size={28} /></button> : null}
+              <img src={activeImage.url} alt={`${name} · ${activeImage.original_name}`} />
+              {images.length > 1 ? <button type="button" className="feature-media-lightbox-next" onClick={() => moveLightbox(1)} aria-label={t('media.next')} title={t('media.next')}><ChevronRight size={28} /></button> : null}
             </div>
           </section>
         </div>,

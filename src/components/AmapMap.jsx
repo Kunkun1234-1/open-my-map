@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LocateFixed, Maximize, Minimize, ZoomIn, ZoomOut } from 'lucide-react';
 import { createPortal } from 'react-dom';
-import { AMAP_CONFIGURED, loadAMap, toDisplayLngLat, toStorageLngLat } from '../amap.js';
-import { getBaseMapConfig, normalizeBaseMapKey } from '../utils.js';
+import { AMAP_CONFIGURED, AMAP_MULTILINGUAL, loadAMap, toDisplayLngLat, toStorageLngLat } from '../amap.js';
+import { BASE_MAP_FEATURES, BASE_MAPS, normalizeBaseMapFeatures, normalizeBaseMapKey } from '../../shared/base-map.js';
 import { useI18n } from '../i18n/index.jsx';
 import { nearestRouteSegment, geometryCoordinates, safeStorageBounds, viewportPadding } from './map-engine-utils.js';
 import { getMarkerIcon, MARKER_ICON_IDS } from './marker-icons.js';
@@ -15,7 +15,6 @@ export const AMAP_MAX_ZOOM = 19;
 
 const DEFAULT_COLOR = '#1a73e8';
 const DEFAULT_CANDIDATE_COLOR = '#f9ab00';
-const BASE_MAP_FEATURES = ['bg', 'point', 'road', 'building'];
 
 function displayPosition(coordinates) {
   return toDisplayLngLat(coordinates[0], coordinates[1]);
@@ -432,31 +431,39 @@ function buildController(AMap, map, registry, reportZoom, options = {}) {
   };
 }
 
-function createBaseLayerSet(AMap, baseMapKey) {
-  const satelliteVisible = getBaseMapConfig(baseMapKey).layerType === 'satellite';
-  const defaultLayer = AMap.createDefaultLayer();
-  const satelliteLayer = new AMap.TileLayer.Satellite();
-  const roadNetLayer = new AMap.TileLayer.RoadNet();
-  return {
-    all: [defaultLayer, satelliteLayer, roadNetLayer],
-    active: satelliteVisible ? [satelliteLayer, roadNetLayer] : [defaultLayer],
-    primary: satelliteVisible ? satelliteLayer : defaultLayer,
-    defaultLayer,
-    satelliteLayer,
-    roadNetLayer,
-  };
+function activeBaseLayers(layerSet, baseMapKey, features) {
+  if (baseMapKey !== 'satellite') return [layerSet.defaultLayer];
+  const layers = [layerSet.defaultLayer, layerSet.satelliteLayer];
+  if (features.includes('road')) layers.push(layerSet.roadNetLayer);
+  return layers;
 }
 
-function showBaseLayerSet(map, layerSet, baseMapKey) {
+function createBaseLayerSet(AMap, baseMapKey, features) {
+  const layerSet = {
+    defaultLayer: AMap.createDefaultLayer(),
+    satelliteLayer: new AMap.TileLayer.Satellite(),
+    roadNetLayer: new AMap.TileLayer.RoadNet(),
+  };
+  if (baseMapKey === 'satellite') layerSet.defaultLayer.hide();
+  return { ...layerSet, active: activeBaseLayers(layerSet, baseMapKey, features) };
+}
+
+function showBaseLayerSet(map, layerSet, baseMapKey, features) {
   if (!layerSet) return;
-  const satelliteVisible = getBaseMapConfig(baseMapKey).layerType === 'satellite';
-  const next = satelliteVisible ? [layerSet.satelliteLayer, layerSet.roadNetLayer] : [layerSet.defaultLayer];
+  const next = activeBaseLayers(layerSet, baseMapKey, features);
   const remove = layerSet.active.filter((layer) => !next.includes(layer));
   const add = next.filter((layer) => !layerSet.active.includes(layer));
+  const wasSatellite = layerSet.active.includes(layerSet.satelliteLayer);
+  const isSatellite = baseMapKey === 'satellite';
   if (remove.length) map.remove(remove);
   if (add.length) map.add(add);
+  // Detaching AMap's default vector layer can leave its POI labels missing
+  // after it is reattached, even when getFeatures() still includes point.
+  if (wasSatellite !== isSatellite) {
+    if (isSatellite) layerSet.defaultLayer.hide();
+    else layerSet.defaultLayer.show();
+  }
   layerSet.active = next;
-  layerSet.primary = satelliteVisible ? layerSet.satelliteLayer : layerSet.defaultLayer;
 }
 
 export default function AmapMap({
@@ -479,7 +486,7 @@ export default function AmapMap({
   onContextMenu,
   onPoiSelect,
   poiEnabled = true,
-  quietBasemap = false,
+  basemapHotspots = true,
   onViewChange,
   onMeasurementChange,
   onRouteSelect,
@@ -506,12 +513,13 @@ export default function AmapMap({
 }) {
   const { lang, t } = useI18n();
   const text = (zh, en) => lang === 'en' ? en : zh;
+  const mapLanguage = lang === 'en' && AMAP_MULTILINGUAL ? 'en' : 'zh';
   const shellRef = useRef(null);
   const surfaceRef = useRef(null);
   const amapRef = useRef(null);
   const mapRef = useRef(null);
   const baseLayersRef = useRef(null);
-  const appliedBaseMapKeyRef = useRef(null);
+  const appliedBaseMapRef = useRef(null);
   const controllerRef = useRef(null);
   const trafficLayerRef = useRef(null);
   const trafficAttachedRef = useRef(false);
@@ -535,6 +543,7 @@ export default function AmapMap({
   const programmaticPopupRef = useRef(false);
   const callbacksRef = useRef({});
   const mapDataRef = useRef(mapData);
+  const languageViewRef = useRef(null);
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState(AMAP_CONFIGURED ? 'loading' : 'missing');
   const [errorMessage, setErrorMessage] = useState('');
@@ -575,6 +584,10 @@ export default function AmapMap({
   }, [activeTool, editable]);
 
   useEffect(() => {
+    if (shellRef.current) shellRef.current.dataset.requestedLanguage = lang;
+  }, [lang]);
+
+  useEffect(() => {
     if (!AMAP_CONFIGURED || !surfaceRef.current || !shellRef.current) return undefined;
     let disposed = false;
     let loadTimeout;
@@ -593,20 +606,31 @@ export default function AmapMap({
     let viewSource = 'programmatic';
     const shell = shellRef.current;
 
+    setReady(false);
+    setPopupHost(null);
+    setErrorMessage('');
     setStatus('loading');
     shell.dataset.amapStatus = 'loading';
+    shell.dataset.mapLanguage = mapLanguage;
 
     loadAMap().then((AMap) => {
       if (disposed) return;
       amapRef.current = AMap;
       const currentData = mapDataRef.current;
-      const config = getBaseMapConfig(currentData.base_map);
+      const previousView = languageViewRef.current;
+      languageViewRef.current = null;
+      const baseMapKey = normalizeBaseMapKey(currentData.base_map);
+      const features = normalizeBaseMapFeatures(currentData.base_map_features) ?? BASE_MAP_FEATURES;
       const options = {
-        center: toDisplayLngLat(currentData.center_lng, currentData.center_lat),
-        zoom: Math.max(AMAP_MIN_ZOOM, Math.min(AMAP_MAX_ZOOM, Number(currentData.zoom) || 13)),
+        center: toDisplayLngLat(
+          previousView?.center?.lng ?? currentData.center_lng,
+          previousView?.center?.lat ?? currentData.center_lat,
+        ),
+        zoom: Math.max(AMAP_MIN_ZOOM, Math.min(AMAP_MAX_ZOOM, Number(previousView?.zoom ?? currentData.zoom) || 13)),
         zooms: [AMAP_MIN_ZOOM, AMAP_MAX_ZOOM],
-        mapStyle: config.mapStyle,
-        features: quietBasemap ? ['bg', 'road'] : BASE_MAP_FEATURES,
+        ...(mapLanguage === 'en' ? { languageCode: 'en', logoLanguage: 'en' } : {}),
+        mapStyle: BASE_MAPS[baseMapKey].mapStyle,
+        features,
         viewMode: '2D',
         pitch: 0,
         rotation: 0,
@@ -623,22 +647,23 @@ export default function AmapMap({
         jogEnable: !thumbnail,
         resizeEnable: true,
         showIndoorMap: false,
-        isHotspot: !thumbnail && !quietBasemap,
+        isHotspot: !thumbnail && basemapHotspots,
       };
-      const baseLayers = createBaseLayerSet(AMap, currentData.base_map);
-      // AMap 2.0 waits forever for Map.complete when non-visible satellite or
-      // road layers are attached. Only attach the currently visible base set.
+      const baseLayers = createBaseLayerSet(AMap, baseMapKey, features);
+      // Attach only the raster layers in use so they cannot stall Map.complete.
+      // Keep the default vector layer attached even in satellite mode.
       options.layers = baseLayers.active;
       const onBaseComplete = () => {
         baseLayerCompleted = true;
         markReady?.();
       };
-      baseLayers.primary.on?.('complete', onBaseComplete);
+      const visibleBaseLayer = baseMapKey === 'satellite' ? baseLayers.satelliteLayer : baseLayers.defaultLayer;
+      visibleBaseLayer.on?.('complete', onBaseComplete);
       const map = new AMap.Map(surfaceRef.current, options);
       mapRef.current = map;
       baseLayersRef.current = baseLayers;
       trafficAttachedRef.current = false;
-      appliedBaseMapKeyRef.current = normalizeBaseMapKey(currentData.base_map);
+      appliedBaseMapRef.current = { key: baseMapKey, features };
 
       const tooltipElement = document.createElement('div');
       tooltipElement.className = 'amap-feature-tooltip';
@@ -729,7 +754,8 @@ export default function AmapMap({
       map.on('hotspotclick', (event) => {
         // The same native click can also place a drawing point. Do not let
         // its POI event suppress that click or replace an active editing flow.
-        if (!callbacksRef.current.poiEnabled) return;
+        const basemap = appliedBaseMapRef.current;
+        if (!callbacksRef.current.poiEnabled || !basemap?.features.includes(basemap.key === 'satellite' ? 'road' : 'point')) return;
         const poi = event?.poi || event?.hotspot || event;
         const position = poi?.lnglat || poi?.location || event?.lnglat;
         if (!position) return;
@@ -928,12 +954,19 @@ export default function AmapMap({
       infoWindowRef.current?.close();
       editorRef.current?.close();
       editorRef.current = null;
+      if (mapRef.current) {
+        const center = storagePoint(mapRef.current.getCenter());
+        const zoom = Number(mapRef.current.getZoom());
+        if (Number.isFinite(center.lng) && Number.isFinite(center.lat) && Number.isFinite(zoom)) {
+          languageViewRef.current = { center, zoom };
+        }
+      }
       mapRef.current?.destroy();
       mapRef.current = null;
       trafficLayerRef.current = null;
       trafficAttachedRef.current = false;
       baseLayersRef.current = null;
-      appliedBaseMapKeyRef.current = null;
+      appliedBaseMapRef.current = null;
       controllerRef.current = null;
       amapRef.current = null;
       overlayRegistryRef.current.clear();
@@ -950,7 +983,7 @@ export default function AmapMap({
       popupOpenRef.current = false;
       programmaticPopupRef.current = false;
     };
-  }, []);
+  }, [mapLanguage]);
 
   useEffect(() => {
     const handleFullscreen = () => setFullscreen(Boolean(document.fullscreenElement));
@@ -971,17 +1004,20 @@ export default function AmapMap({
   }, [ready, trafficVisible]);
 
   const baseMapKey = normalizeBaseMapKey(mapData.base_map);
+  const baseMapFeatures = useMemo(() => normalizeBaseMapFeatures(mapData.base_map_features) ?? BASE_MAP_FEATURES, [mapData.base_map_features]);
   useEffect(() => {
     if (!ready || !mapRef.current || !amapRef.current) return;
-    if (appliedBaseMapKeyRef.current === baseMapKey) return;
+    const applied = appliedBaseMapRef.current;
+    const styleChanged = applied?.key !== baseMapKey;
+    if (!styleChanged && applied.features.join(',') === baseMapFeatures.join(',')) return;
 
-    const config = getBaseMapConfig(baseMapKey);
-    mapRef.current.setMapStyle(config.mapStyle);
+    if (styleChanged) mapRef.current.setMapStyle(BASE_MAPS[baseMapKey].mapStyle);
     // Preserve Map's native vector resources while replacing only the active
     // raster/satellite base layers; do not reset all map layers with setLayers.
-    showBaseLayerSet(mapRef.current, baseLayersRef.current, baseMapKey);
-    appliedBaseMapKeyRef.current = baseMapKey;
-  }, [baseMapKey, ready]);
+    showBaseLayerSet(mapRef.current, baseLayersRef.current, baseMapKey, baseMapFeatures);
+    if (baseMapKey !== 'satellite') mapRef.current.setFeatures(baseMapFeatures);
+    appliedBaseMapRef.current = { key: baseMapKey, features: baseMapFeatures };
+  }, [baseMapKey, baseMapFeatures, ready]);
 
   useEffect(() => {
     if (!ready || !mapRef.current || !amapRef.current) return;

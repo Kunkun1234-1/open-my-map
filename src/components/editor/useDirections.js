@@ -20,21 +20,22 @@ function makeStop(value) {
   };
 }
 
-function changedStops(stops, position, segmentIndex, stopIndex) {
-  if (!validRoutePosition(position)) throw new Error('请选择有效的地图位置。');
+function changedStops(stops, position, segmentIndex, stopIndex, lang = 'zh') {
+  if (!validRoutePosition(position)) throw new Error(lang === 'en' ? 'Choose a valid map location.' : '请选择有效的地图位置。');
   const next = [...stops];
   const stop = makeStop(position);
   if (Number.isInteger(stopIndex) && stopIndex >= 0 && stopIndex < next.length) {
     next[stopIndex] = { ...stop, id: next[stopIndex].id };
     return next;
   }
-  if (next.length >= MAX_ROUTE_STOPS) throw new Error('最多添加九个目的地（含终点）。');
+  if (next.length >= MAX_ROUTE_STOPS) throw new Error(lang === 'en' ? 'You can add up to nine destinations, including the final stop.' : '最多添加九个目的地（含终点）。');
   const index = Number.isInteger(segmentIndex) ? Math.max(1, Math.min(next.length - 1, segmentIndex + 1)) : next.length - 1;
   next.splice(index, 0, stop);
   return next;
 }
 
 export default function useDirections({ onPreviewChange, onSave, onError, onFocus, lang = 'zh' } = {}) {
+  const text = (zh, en) => lang === 'en' ? en : zh;
   const [visible, setVisible] = useState(false);
   const [stops, setStops] = useState(() => [makeStop(), makeStop()]);
   const [mode, setModeState] = useState('driving');
@@ -98,7 +99,7 @@ export default function useDirections({ onPreviewChange, onSave, onError, onFocu
     const routeData = settings.routeData || savedFeature?.style?.routeData;
     let restored;
     if (routeData) {
-      try { restored = restoreSavedDirections(routeData, savedFeature); }
+      try { restored = restoreSavedDirections(routeData, savedFeature, lang); }
       catch (restoreError) { callbacksRef.current.onError?.(restoreError.message); return; }
     }
     const fresh = settings.newLayer || !visibleRef.current;
@@ -112,7 +113,7 @@ export default function useDirections({ onPreviewChange, onSave, onError, onFocu
       if (to !== undefined) next[next.length - 1] = makeStop(to);
     }
     if (next.length > MAX_ROUTE_STOPS) {
-      callbacksRef.current.onError?.('最多添加九个目的地（含终点）。');
+      callbacksRef.current.onError?.(text('最多添加九个目的地（含终点）。', 'You can add up to nine destinations, including the final stop.'));
       return;
     }
     replaceStops(next);
@@ -142,7 +143,7 @@ export default function useDirections({ onPreviewChange, onSave, onError, onFocu
     }
     visibleRef.current = true;
     setVisible(true);
-  }, [replaceStops]);
+  }, [replaceStops, lang]);
 
   const close = useCallback(() => {
     sessionRef.current += 1;
@@ -167,7 +168,7 @@ export default function useDirections({ onPreviewChange, onSave, onError, onFocu
     const timer = setTimeout(() => {
       setLoading(true);
       setError('');
-      routeAMapAlternatives(stops.map((stop) => stop.position), mode, { signal: controller.signal }).then((routes) => {
+      routeAMapAlternatives(stops.map((stop) => stop.position), mode, { signal: controller.signal, languageCode: lang }).then((routes) => {
         if (requestId !== routeRequestRef.current || controller.signal.aborted) return;
         setAlternatives(routes);
         setSelectedAlternativeId(routes[0].id);
@@ -181,7 +182,7 @@ export default function useDirections({ onPreviewChange, onSave, onError, onFocu
       });
     }, 180);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [visible, stops, mode, planRevision]);
+  }, [visible, stops, mode, planRevision, lang]);
 
   useEffect(() => {
     callbacksRef.current.onPreviewChange?.(visible && alternatives.length ? { alternatives, selectedAlternativeId, stops, mode } : null);
@@ -221,14 +222,14 @@ export default function useDirections({ onPreviewChange, onSave, onError, onFocu
   }, [replaceStops]);
 
   const applyCandidate = useCallback((id, candidate) => {
-    if (!validRoutePosition(candidate.position)) throw new Error('所选地点没有可用坐标，请从搜索结果中重新选择。');
+    if (!validRoutePosition(candidate.position)) throw new Error(text('所选地点没有可用坐标，请从搜索结果中重新选择。', 'This place has no usable coordinates. Choose another search result.'));
     const next = stopsRef.current.map((stop) => stop.id === id ? { ...stop, text: candidate.name || candidate.text || coordinateLabel(candidate.position), address: candidate.address || '', position: candidate.position.map(Number) } : stop);
     replaceStops(next);
     setSuggestions([]);
     setActiveStopId(null);
     setPickingStopId(next.find((stop) => !stop.position)?.id || null);
     callbacksRef.current.onFocus?.([candidate.position]);
-  }, [replaceStops]);
+  }, [replaceStops, lang]);
 
   const chooseStop = useCallback(async (id, candidate) => {
     const requestId = ++addressRequestRef.current;
@@ -236,19 +237,19 @@ export default function useDirections({ onPreviewChange, onSave, onError, onFocu
     try {
       let resolved = candidate;
       if (!validRoutePosition(resolved.position)) {
-        try { resolved = await getAMapPlace(candidate.poiId || candidate.id); } catch { resolved = null; }
+        try { resolved = await getAMapPlace(candidate.poiId || candidate.id, { languageCode: lang }); } catch { resolved = null; }
         if (!validRoutePosition(resolved?.position)) {
-          const rows = await searchAMapPlaces(candidate.name);
+          const { places: rows } = await searchAMapPlaces(candidate.name, { languageCode: lang });
           resolved = rows.find((row) => row.poiId === candidate.poiId || row.id === candidate.id) || rows.find((row) => row.name === candidate.name);
         }
       }
       if (requestId !== addressRequestRef.current || !visibleRef.current) return;
-      if (!resolved) throw new Error('无法确定该地点的位置，请选择搜索结果中的具体地点。');
+      if (!resolved) throw new Error(text('无法确定该地点的位置，请选择搜索结果中的具体地点。', 'We could not locate this place. Choose a specific search result.'));
       applyCandidate(id, resolved);
     } catch (resolveError) {
       if (requestId === addressRequestRef.current) setError(resolveError.message);
     } finally { if (requestId === addressRequestRef.current) setResolving(false); }
-  }, [applyCandidate]);
+  }, [applyCandidate, lang]);
 
   const resolveStop = useCallback(async (id) => {
     const stop = stopsRef.current.find((item) => item.id === id);
@@ -258,17 +259,17 @@ export default function useDirections({ onPreviewChange, onSave, onError, onFocu
     setError('');
     setActiveStopId(id);
     try {
-      const coordinate = parseRouteCoordinate(stop.text);
+      const coordinate = parseRouteCoordinate(stop.text, lang);
       if (coordinate) { applyCandidate(id, { position: coordinate }); return; }
-      const rows = await searchAMapPlaces(stop.text.trim());
+      const { places: rows } = await searchAMapPlaces(stop.text.trim(), { languageCode: lang });
       if (requestId !== addressRequestRef.current || !visibleRef.current) return;
-      if (!rows.length) throw new Error('未找到地点，请调整地址或在地图上选择位置。');
+      if (!rows.length) throw new Error(text('未找到地点，请调整地址或在地图上选择位置。', 'No place found. Refine the address or choose a point on the map.'));
       if (rows.length === 1) applyCandidate(id, rows[0]);
       else setSuggestions(rows);
     } catch (resolveError) {
       if (requestId === addressRequestRef.current) setError(resolveError.message);
     } finally { if (requestId === addressRequestRef.current) setResolving(false); }
-  }, [applyCandidate]);
+  }, [applyCandidate, lang]);
 
   const setMode = useCallback((nextMode) => {
     if (!ROUTE_MODES.includes(nextMode) || nextMode === modeRef.current) return;
@@ -321,12 +322,12 @@ export default function useDirections({ onPreviewChange, onSave, onError, onFocu
   }, [pickingStopId, applyCandidate]);
 
   const addWaypoint = useCallback((position, segmentIndex, stopIndex) => {
-    try { replaceStops(changedStops(stopsRef.current, position, segmentIndex, stopIndex)); }
+    try { replaceStops(changedStops(stopsRef.current, position, segmentIndex, stopIndex, lang)); }
     catch (waypointError) { setError(waypointError.message); callbacksRef.current.onError?.(waypointError.message); }
-  }, [replaceStops]);
+  }, [replaceStops, lang]);
 
   const useCurrentLocation = useCallback(() => {
-    if (!navigator.geolocation) { setError('当前浏览器不支持定位，请输入起点。'); return; }
+    if (!navigator.geolocation) { setError(text('当前浏览器不支持定位，请输入起点。', 'This browser does not support location. Enter a starting point.')); return; }
     const requestId = ++geolocationRequestRef.current;
     setLocating(true);
     setError('');
@@ -337,7 +338,9 @@ export default function useDirections({ onPreviewChange, onSave, onError, onFocu
     }, (locationError) => {
       if (requestId !== geolocationRequestRef.current) return;
       setLocating(false);
-      setError(locationError.code === 1 ? '定位权限未开启，请允许定位或输入起点。' : '暂时无法获取当前位置，请输入起点。');
+      setError(locationError.code === 1
+        ? text('定位权限未开启，请允许定位或输入起点。', 'Location access is off. Allow it or enter a starting point.')
+        : text('暂时无法获取当前位置，请输入起点。', 'Your location is unavailable. Enter a starting point.'));
     }, { enableHighAccuracy: true, timeout: 12_000, maximumAge: 30_000 });
   }, [applyCandidate, lang]);
 
@@ -383,16 +386,16 @@ export default function useDirections({ onPreviewChange, onSave, onError, onFocu
 
   const replanSavedFeature = useCallback(async (feature, payload) => {
     const routeData = feature.style?.routeData;
-    if (!routeData?.stops?.length || !ROUTE_MODES.includes(routeData.mode)) throw new Error('该路线缺少起终点信息，请重新规划。');
-    const next = changedStops(routeData.stops.map(makeStop), payload.position, payload.segmentIndex, payload.stopIndex);
+    if (!routeData?.stops?.length || !ROUTE_MODES.includes(routeData.mode)) throw new Error(text('该路线缺少起终点信息，请重新规划。', 'This route is missing its origin or destination. Plan it again.'));
+    const next = changedStops(routeData.stops.map(makeStop), payload.position, payload.segmentIndex, payload.stopIndex, lang);
     const controller = new AbortController();
     const old = savedRequestRef.current.get(feature.id);
     old?.controller.abort();
     const record = { controller };
     savedRequestRef.current.set(feature.id, record);
     try {
-      const routes = await routeAMapAlternatives(next.map((stop) => stop.position), routeData.mode, { signal: controller.signal });
-      if (savedRequestRef.current.get(feature.id) !== record) throw Object.assign(new Error('路线规划已取消'), { name: 'AbortError' });
+      const routes = await routeAMapAlternatives(next.map((stop) => stop.position), routeData.mode, { signal: controller.signal, languageCode: lang });
+      if (savedRequestRef.current.get(feature.id) !== record) throw Object.assign(new Error(text('路线规划已取消', 'Route planning was canceled')), { name: 'AbortError' });
       const index = Math.max(0, Math.min(routes.length - 1, Number(routeData.selectedAlternativeIndex) || 0));
       const route = routes[index];
       return {

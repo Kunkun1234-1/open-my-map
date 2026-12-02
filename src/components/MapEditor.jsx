@@ -1,5 +1,5 @@
 import UserAvatar from './UserAvatar.jsx';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   Check, LoaderCircle, Camera, ChevronDown, ChevronRight, CircleHelp, Download, Eye,
   GripVertical, Hand, Layers, Link2, List, LocateFixed, MapPin, Menu, MoreVertical,
@@ -23,19 +23,20 @@ import FeatureMediaGallery, {
 } from './FeatureMediaGallery.jsx';
 import {
   AMAP_PROVIDER, exportCsv, exportGeoJson, exportKml,
-  formatDate, normalizeBaseMapKey, parseImportFile,
+  formatDate, parseImportFile,
 } from '../utils.js';
 import './editor.css';
 import DirectionsPanel from './editor/DirectionsPanel.jsx';
 import { geometryCoordinates } from './map-engine-utils.js';
 import SearchResultsPanel from './editor/SearchResultsPanel.jsx';
-import SearchPlaceCard from './editor/SearchPlaceCard.jsx';
+import { SearchPlacePopup } from './editor/SearchPlaceCard.jsx';
 import BaseMapPicker from './editor/BaseMapPicker.jsx';
 import LayerPanel from './editor/LayerPanel.jsx';
 import LayerStyleDialog from './editor/LayerStyleDialog.jsx';
 import MobileSheet from './editor/MobileSheet.jsx';
 import MeasurePanel from './editor/MeasurePanel.jsx';
 import FeatureCard, { COLORS } from './editor/FeatureCard.jsx';
+import FeatureDetailEditor from './editor/FeatureDetailEditor.jsx';
 import MarkerStyleDialog from './editor/MarkerStyleDialog.jsx';
 import MarkerStylePopover from './editor/MarkerStylePopover.jsx';
 import MarkerIcon from './editor/MarkerIcon.jsx';
@@ -81,9 +82,10 @@ function Modal({ title, children, onClose, size = 'normal', className = '', back
 
 function FeatureDialog({ feature, layers, defaultLayerId, onSave, onDelete, onUploadAttachments, onDeleteAttachment, onClose }) {
   const { lang } = useI18n();
+  const text = (zh, en) => lang === 'en' ? en : zh;
   const [icon, setIcon] = useState(feature?.style?.icon);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
-  const [name, setName] = useState(feature?.name || '新地点');
+  const [name, setName] = useState(feature?.name || text('新地点', 'New place'));
   const [description, setDescription] = useState(feature?.description || '');
   const [layerId, setLayerId] = useState(feature?.layerId || defaultLayerId);
   const displayIcon = getMarkerIcon(icon || layers.find((layer) => layer.id === Number(layerId))?.style?.icon).id;
@@ -104,9 +106,9 @@ function FeatureDialog({ feature, layers, defaultLayerId, onSave, onDelete, onUp
     if (!selectedFiles.length) return;
     try {
       setMediaError('');
-      const files = validateMediaSelection(selectedFiles, attachments.length + pendingFiles.length);
+      const files = validateMediaSelection(selectedFiles, attachments.length + pendingFiles.length, lang);
       if (!feature?.id) {
-        if (pendingFiles.length + files.length > MAX_FILES_PER_UPLOAD) throw new Error(`新地点保存前最多选择 ${MAX_FILES_PER_UPLOAD} 个文件`);
+        if (pendingFiles.length + files.length > MAX_FILES_PER_UPLOAD) throw new Error(text(`新地点保存前最多选择 ${MAX_FILES_PER_UPLOAD} 个文件`, `Choose up to ${MAX_FILES_PER_UPLOAD} files before saving a new place`));
         setPendingFiles((current) => [...current, ...files]);
         return;
       }
@@ -120,7 +122,7 @@ function FeatureDialog({ feature, layers, defaultLayerId, onSave, onDelete, onUp
   };
 
   const removeAttachment = async (attachment) => {
-    if (!window.confirm(`删除附件“${attachment.original_name}”？`)) return;
+    if (!window.confirm(text(`删除附件“${attachment.original_name}”？`, `Delete attachment “${attachment.original_name}”?`))) return;
     try {
       setMediaError('');
       setDeletingAttachmentId(attachment.id);
@@ -133,32 +135,34 @@ function FeatureDialog({ feature, layers, defaultLayerId, onSave, onDelete, onUp
   };
 
   return (
-    <Modal title={feature?.id ? '编辑要素' : '添加到地图'} onClose={onClose}>
+    <Modal title={feature?.id ? text('要素设置', 'Feature settings') : text('添加到地图', 'Add to map')} onClose={onClose}>
       <form className="dialog-form" onSubmit={(event) => {
         event.preventDefault();
-        onSave({ ...feature, name: name.trim() || '无标题要素', description, layerId: Number(layerId), style: { ...(feature?.style || {}), ...(geometryType === 'Point' ? { color, fillColor: color, ...(icon ? { icon } : {}) } : geometryStyleChanges) }, pendingFiles });
+        onSave({ ...feature, name: name.trim() || text('无标题要素', 'Untitled feature'), description, layerId: Number(layerId), style: { ...(feature?.style || {}), ...(geometryType === 'Point' ? { color, fillColor: color, ...(icon ? { icon } : {}) } : geometryStyleChanges) }, pendingFiles });
       }}>
-        <label>名称<input autoFocus value={name} onChange={(event) => setName(event.target.value)} /></label>
-        <label>说明<textarea rows="3" value={description} onChange={(event) => setDescription(event.target.value)} /></label>
-        <label>保存到图层<select value={layerId} onChange={(event) => setLayerId(event.target.value)}>{layers.map((layer) => <option key={layer.id} value={layer.id}>{layer.name}</option>)}</select></label>
-        {geometryType !== 'Point' ? <GeometryStyleFields type={geometryType} value={geometryStyle} onChange={(patch) => setGeometryStyleChanges((current) => ({ ...current, ...patch }))} lang={lang} /> : <fieldset className="color-field"><legend>颜色</legend><div className="color-row">{COLORS.map((item) => <button key={item} type="button" className={color === item ? 'color-chip active' : 'color-chip'} style={{ '--color': item }} onClick={() => setColor(item)} aria-label={`颜色 ${item}`} />)}</div></fieldset>}
-        {feature?.geometry?.type === 'Point' ? <button type="button" className="marker-picker-trigger" onClick={() => setIconPickerOpen(true)}><MarkerIcon icon={displayIcon} />{getMarkerIcon(displayIcon).labelZh} · 选择图标</button> : null}
+        {!feature?.id ? <>
+          <label>{text('名称', 'Name')}<input autoFocus value={name} onChange={(event) => setName(event.target.value)} /></label>
+          <label>{text('说明', 'Description')}<textarea rows="3" value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+        </> : null}
+        <label>{text('保存到图层', 'Save to layer')}<select autoFocus={Boolean(feature?.id)} value={layerId} onChange={(event) => setLayerId(event.target.value)}>{layers.map((layer) => <option key={layer.id} value={layer.id}>{layer.name}</option>)}</select></label>
+        {geometryType !== 'Point' ? <GeometryStyleFields type={geometryType} value={geometryStyle} onChange={(patch) => setGeometryStyleChanges((current) => ({ ...current, ...patch }))} lang={lang} /> : <fieldset className="color-field"><legend>{text('颜色', 'Color')}</legend><div className="color-row">{COLORS.map((item) => <button key={item} type="button" className={color === item ? 'color-chip active' : 'color-chip'} style={{ '--color': item }} onClick={() => setColor(item)} aria-label={text(`颜色 ${item}`, `Color ${item}`)} />)}</div></fieldset>}
+        {feature?.geometry?.type === 'Point' ? <button type="button" className="marker-picker-trigger" onClick={() => setIconPickerOpen(true)}><MarkerIcon icon={displayIcon} />{lang === 'en' ? getMarkerIcon(displayIcon).labelEn : getMarkerIcon(displayIcon).labelZh} · {text('选择图标', 'Choose icon')}</button> : null}
         {iconPickerOpen ? <MarkerStyleDialog name={name} icon={displayIcon} inheritIcon={!icon} color={color} lang={lang} onSave={(style) => { if (style.icon) setIcon(style.icon); setColor(style.color); }} onClose={() => setIconPickerOpen(false)} /> : null}
-        <section className="feature-media-manager" aria-label="图片与视频附件">
+        <section className="feature-media-manager" aria-label={text('图片与视频附件', 'Image and video attachments')}>
           <header>
-            <div><b>图片与视频</b><span>{attachments.length + pendingFiles.length}/{MAX_ATTACHMENTS_PER_FEATURE}</span></div>
-            <button type="button" className="secondary-button media-upload-button" onClick={() => mediaInputRef.current?.click()} disabled={mediaBusy || attachments.length + pendingFiles.length >= MAX_ATTACHMENTS_PER_FEATURE}><Upload size={15} /> {mediaBusy ? '正在上传…' : '添加资料'}</button>
+            <div><b>{text('图片与视频', 'Images and videos')}</b><span>{attachments.length + pendingFiles.length}/{MAX_ATTACHMENTS_PER_FEATURE}</span></div>
+            <button type="button" className="secondary-button media-upload-button" onClick={() => mediaInputRef.current?.click()} disabled={mediaBusy || attachments.length + pendingFiles.length >= MAX_ATTACHMENTS_PER_FEATURE}><Upload size={15} /> {mediaBusy ? text('正在上传…', 'Uploading…') : text('添加资料', 'Add media')}</button>
           </header>
-          <p>支持 JPG、PNG、WebP、GIF、AVIF、MP4、WebM、MOV；图片不超过 15 MB，视频不超过 100 MB。</p>
-          <input ref={mediaInputRef} type="file" className="visually-hidden" accept={MEDIA_ACCEPT} multiple onChange={handleMediaSelection} />
+          <p>{text('支持 JPG、PNG、WebP、GIF、AVIF、MP4、WebM、MOV；图片不超过 15 MB，视频不超过 100 MB。', 'JPG, PNG, WebP, GIF, AVIF, MP4, WebM, and MOV. Images up to 15 MB and videos up to 100 MB.')}</p>
+          <input ref={mediaInputRef} type="file" className="visually-hidden" accept={MEDIA_ACCEPT} multiple onChange={handleMediaSelection} aria-label={text('选择图片或视频', 'Choose images or videos')} />
           <FeatureMediaGallery attachments={attachments} featureName={name} editable deletingId={deletingAttachmentId} onDelete={removeAttachment} />
-          {pendingFiles.length ? <div className="pending-media-list">{pendingFiles.map((file, index) => <div key={`${file.name}-${file.size}-${file.lastModified}-${index}`}><span title={file.name}>{file.name}</span><small>{formatFileSize(file.size)} · 保存地点后自动上传</small><button type="button" onClick={() => setPendingFiles((files) => files.filter((item) => item !== file))} aria-label={`移除待上传文件 ${file.name}`}><X size={14} /></button></div>)}</div> : null}
-          {!attachments.length && !pendingFiles.length ? <div className="feature-media-empty"><Upload size={20} /><span>添加现场照片、短视频或其他视觉资料</span></div> : null}
+          {pendingFiles.length ? <div className="pending-media-list">{pendingFiles.map((file, index) => <div key={`${file.name}-${file.size}-${file.lastModified}-${index}`}><span title={file.name}>{file.name}</span><small>{formatFileSize(file.size)} · {text('保存地点后自动上传', 'Uploads after the place is saved')}</small><button type="button" onClick={() => setPendingFiles((files) => files.filter((item) => item !== file))} aria-label={text(`移除待上传文件 ${file.name}`, `Remove pending file ${file.name}`)}><X size={14} /></button></div>)}</div> : null}
+          {!attachments.length && !pendingFiles.length ? <div className="feature-media-empty"><Upload size={20} /><span>{text('添加现场照片、短视频或其他视觉资料', 'Add photos, short videos, or other visual material')}</span></div> : null}
           {mediaError ? <p className="feature-media-error" role="alert">{mediaError}</p> : null}
         </section>
         <footer className="dialog-actions">
-          {feature?.id ? <button type="button" className="text-button danger" onClick={() => onDelete(feature)}>删除</button> : <span />}
-          <div><button type="button" className="text-button" onClick={onClose}>取消</button><button className="primary-button" type="submit" disabled={mediaBusy}>保存</button></div>
+          {feature?.id ? <button type="button" className="text-button danger" onClick={() => onDelete(feature)}>{text('删除', 'Delete')}</button> : <span />}
+          <div><button type="button" className="text-button" onClick={onClose}>{text('取消', 'Cancel')}</button><button className="primary-button" type="submit" disabled={mediaBusy}>{text('保存', 'Save')}</button></div>
         </footer>
       </form>
     </Modal>
@@ -266,7 +270,7 @@ function DataTableDialog({ layer, canEdit, busy, onSave, onAddColumn, onDelete, 
   const customColumns = layer.columns || [];
   const columns = [
     { field: 'name', label: text('名称', 'Name') },
-    { field: 'description', label: text('说明', 'Description') },
+    { field: 'description', label: text('说明', 'Description'), title: text('与详情中的首段文字同步', 'Synced with the first text block in the details') },
     ...customColumns.map((column) => ({ field: `data:${column.id}`, label: column.name })),
   ];
   const drafts = new Map(saveState.fields.map((item) => [`${item.featureId}:${item.field}`, item]));
@@ -338,7 +342,7 @@ function DataTableDialog({ layer, canEdit, busy, onSave, onAddColumn, onDelete, 
       <div className="data-table-wrap">
         <table className="data-table" style={customColumns.length ? { minWidth: `${472 + customColumns.length * 160}px` } : undefined} aria-label={text(`${layer.name} 数据表`, `${layer.name} data table`)}>
           <colgroup><col className="reference-table-index" /><col className="reference-table-name" /><col className="reference-table-description" />{customColumns.map((column) => <col key={column.id} className="reference-table-custom" />)}</colgroup>
-          <thead><tr><th scope="col"><span className="visually-hidden">{text('行号', 'Row')}</span></th>{columns.map((column) => <th key={column.field} scope="col" title={column.label}>{column.label}</th>)}</tr></thead>
+          <thead><tr><th scope="col"><span className="visually-hidden">{text('行号', 'Row')}</span></th>{columns.map((column) => <th key={column.field} scope="col" title={column.title || column.label}>{column.label}</th>)}</tr></thead>
           <tbody>{rows.map((feature, index) => <tr key={feature.id} className={activeCell.featureId === feature.id ? 'is-selected' : ''}>
             <th scope="row">{index + 1}</th>
             {columns.map(({ field: column, label }) => {
@@ -428,8 +432,10 @@ function DrawingToolbar({ activeTool, onTool, canUndo, canRedo, onUndo, onRedo, 
 }
 
 function DraftFeatureCard({ feature, onSave, onCancel }) {
+  const { lang } = useI18n();
+  const text = (zh, en) => lang === 'en' ? en : zh;
   const isPoint = feature.geometry.type === 'Point';
-  const [name, setName] = useState(feature.name || (isPoint ? '新地点' : '新要素'));
+  const [name, setName] = useState(feature.name || (isPoint ? text('新地点', 'New place') : text('新要素', 'New feature')));
   const [description, setDescription] = useState(feature.description || '');
   const [pendingFiles, setPendingFiles] = useState([]);
   const [mediaError, setMediaError] = useState('');
@@ -447,9 +453,9 @@ function DraftFeatureCard({ feature, onSave, onCancel }) {
     if (!selectedFiles.length) return;
     try {
       setMediaError('');
-      const files = validateMediaSelection(selectedFiles, pendingFiles.length);
+      const files = validateMediaSelection(selectedFiles, pendingFiles.length, lang);
       if (pendingFiles.length + files.length > MAX_FILES_PER_UPLOAD) {
-        throw new Error(`保存前最多选择 ${MAX_FILES_PER_UPLOAD} 个文件`);
+        throw new Error(text(`保存前最多选择 ${MAX_FILES_PER_UPLOAD} 个文件`, `Choose up to ${MAX_FILES_PER_UPLOAD} files before saving`));
       }
       setPendingFiles((current) => [...current, ...files]);
     } catch (selectionError) {
@@ -463,7 +469,7 @@ function DraftFeatureCard({ feature, onSave, onCancel }) {
     setSaveBusy(true);
     const saved = await onSave({
       ...feature,
-      name: name.trim() || (isPoint ? '无标题地点' : '无标题要素'),
+      name: name.trim() || (isPoint ? text('无标题地点', 'Untitled place') : text('无标题要素', 'Untitled feature')),
       description,
       pendingFiles,
     });
@@ -473,37 +479,37 @@ function DraftFeatureCard({ feature, onSave, onCancel }) {
   return (
     <article
       className="my-maps-place-card draft-point-card"
-      aria-label={isPoint ? '添加地点' : '添加要素'}
+      aria-label={isPoint ? text('添加地点', 'Add place') : text('添加要素', 'Add feature')}
       onClickCapture={(event) => { event.nativeEvent.openMyMapCardInteraction = true; }}
       onKeyDown={(event) => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && !saveBusy) { event.preventDefault(); event.stopPropagation(); onCancel(); } }}
     >
       <form className="place-card-edit-form" onSubmit={submit}>
         <div className="place-card-edit-fields">
-          <input ref={nameInputRef} disabled={saveBusy} value={name} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setName(event.target.value)} aria-label={isPoint ? '地点名称' : '要素名称'} />
-          <textarea rows="2" disabled={saveBusy} value={description} onChange={(event) => setDescription(event.target.value)} aria-label={isPoint ? '地点说明' : '要素说明'} placeholder="添加说明" />
+          <input ref={nameInputRef} disabled={saveBusy} value={name} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setName(event.target.value)} aria-label={isPoint ? text('地点名称', 'Place name') : text('要素名称', 'Feature name')} />
+          <textarea rows="2" disabled={saveBusy} value={description} onChange={(event) => setDescription(event.target.value)} aria-label={isPoint ? text('地点说明', 'Place description') : text('要素说明', 'Feature description')} placeholder={text('添加说明', 'Add a description')} />
           {mediaError ? <p role="alert">{mediaError}</p> : null}
         </div>
-        <button type="button" className="place-card-close" disabled={saveBusy} onClick={onCancel} aria-label={isPoint ? '取消添加地点' : '取消添加要素'} title="取消"><X size={21} /></button>
+        <button type="button" className="place-card-close" disabled={saveBusy} onClick={onCancel} aria-label={isPoint ? text('取消添加地点', 'Cancel adding place') : text('取消添加要素', 'Cancel adding feature')} title={text('取消', 'Cancel')}><X size={21} /></button>
         {pendingFiles.length ? (
-          <div className="draft-point-pending" aria-label="待上传资料">
+          <div className="draft-point-pending" aria-label={text('待上传资料', 'Pending uploads')}>
             {pendingFiles.map((file) => (
               <span key={`${file.name}-${file.size}-${file.lastModified}`}>
                 <span title={file.name}>{file.name}</span>
-                <button type="button" disabled={saveBusy} onClick={() => setPendingFiles((files) => files.filter((item) => item !== file))} aria-label={`移除待上传文件 ${file.name}`}><X size={13} /></button>
+                <button type="button" disabled={saveBusy} onClick={() => setPendingFiles((files) => files.filter((item) => item !== file))} aria-label={text(`移除待上传文件 ${file.name}`, `Remove pending file ${file.name}`)}><X size={13} /></button>
               </span>
             ))}
           </div>
         ) : null}
         <footer className="draft-point-actions">
           <button type="button" className="draft-point-media-button" onClick={() => mediaInputRef.current?.click()} disabled={saveBusy || pendingFiles.length >= MAX_FILES_PER_UPLOAD}>
-            <Camera size={17} /><span>{pendingFiles.length ? `${pendingFiles.length} 个资料` : '添加图片或视频'}</span>
+            <Camera size={17} /><span>{pendingFiles.length ? text(`${pendingFiles.length} 个资料`, `${pendingFiles.length} files`) : text('添加图片或视频', 'Add image or video')}</span>
           </button>
           <div>
-            <button type="button" disabled={saveBusy} onClick={onCancel}>取消</button>
-            <button type="submit" className="save" disabled={saveBusy}>{saveBusy ? '保存中…' : '保存'}</button>
+            <button type="button" disabled={saveBusy} onClick={onCancel}>{text('取消', 'Cancel')}</button>
+            <button type="submit" className="save" disabled={saveBusy}>{saveBusy ? text('保存中…', 'Saving…') : text('保存', 'Save')}</button>
           </div>
         </footer>
-        <input ref={mediaInputRef} type="file" className="visually-hidden" accept={MEDIA_ACCEPT} multiple onChange={handleMediaSelection} />
+        <input ref={mediaInputRef} type="file" className="visually-hidden" accept={MEDIA_ACCEPT} multiple onChange={handleMediaSelection} aria-label={text('选择图片或视频', 'Choose images or videos')} />
       </form>
     </article>
   );
@@ -528,11 +534,13 @@ export default function MapEditor({ mapId }) {
   const [draftPoints, setDraftPoints] = useState([]);
   const [hoverPoint, setHoverPoint] = useState(null);
   const [featureDialog, setFeatureDialog] = useState(null);
+  const [detailFeature, setDetailFeature] = useState(null);
   const [shareDialog, setShareDialog] = useState(false);
   const [share, setShare] = useState(null);
   const [tableLayer, setTableLayer] = useState(null);
   const [layerNameDialog, setLayerNameDialog] = useState(null);
   const [basePicker, setBasePicker] = useState(false);
+  const [pendingBasemapChanges, setPendingBasemapChanges] = useState([]);
   const [moreMenu, setMoreMenu] = useState(false);
   const [layerMenu, setLayerMenu] = useState(null);
   const [styleTarget, setStyleTarget] = useState(null);
@@ -575,8 +583,12 @@ export default function MapEditor({ mapId }) {
   const geometryWriteQueueRef = useRef(Promise.resolve());
   mapDataLatestRef.current = mapData;
 
+  useEffect(() => {
+    document.title = [mapData?.name, lang === 'en' ? 'Map Talk' : '地图说'].filter(Boolean).join(' · ');
+  }, [lang, mapData?.name]);
+
   const editorHistory = useEditorHistory({
-    mapId, canEdit,
+    mapId, canEdit, lang,
     onApply: (data) => {
       if (Number(data?.version) < Number(mapDataLatestRef.current?.version)) return;
       mapDataLatestRef.current = data;
@@ -696,6 +708,19 @@ export default function MapEditor({ mapId }) {
 
   useEffect(() => { loadMap(); }, [loadMap]);
 
+  const applyRealtimeEdit = useEffectEvent((op) => {
+    if (op.actor?.id && op.actor.id !== user?.id) editorHistory.clear();
+    if (op.action === 'map.deleted') {
+      setToast(text('该地图已被删除', 'This map has been deleted'));
+      navigate('/');
+      return;
+    }
+    setMapData((current) => current ? applyMapOp(current, op) : current);
+    if (op.actor?.name) {
+      setToast(text(`${op.actor.name} 更新了地图`, `${op.actor.name} updated the map`));
+    }
+  });
+
   useEffect(() => {
     const room = connectMapRoom(mapId, {
       onPresence: (nextPeers) => setPeers(nextPeers),
@@ -704,18 +729,7 @@ export default function MapEditor({ mapId }) {
         if (status === 'joined' && detail) setCanEdit(Boolean(detail.canEdit));
         if (status === 'error' && detail?.error) setToast(detail.error);
       },
-      onOp: (op) => {
-        if (op.actor?.id && op.actor.id !== user?.id) editorHistory.clear();
-        if (op.action === 'map.deleted') {
-          setToast('该地图已被删除');
-          navigate('/');
-          return;
-        }
-        setMapData((current) => current ? applyMapOp(current, op) : current);
-        if (op.actor?.name) {
-          setToast(`${op.actor.name} 更新了地图`);
-        }
-      },
+      onOp: applyRealtimeEdit,
     });
     roomRef.current = room;
     return () => {
@@ -738,7 +752,7 @@ export default function MapEditor({ mapId }) {
   }, [toast]);
   useEffect(() => {
     const onKey = (event) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || detailFeature) return;
       if (document.querySelector('.story-browsing')) return;
       const typing = event.target.closest?.('input,textarea,select,[contenteditable="true"]');
       const modifier = event.ctrlKey || event.metaKey;
@@ -813,17 +827,22 @@ export default function MapEditor({ mapId }) {
     }
     return null;
   }, [mapData, selectedFeatureId]);
+  // Server snapshots stay authoritative for history and versions while queued
+  // basemap edits control the current view.
+  const basemapView = useMemo(() => mapData && pendingBasemapChanges.length
+    ? Object.assign({}, mapData, ...pendingBasemapChanges)
+    : mapData, [mapData, pendingBasemapChanges]);
   const visibleMapData = useMemo(() => {
-    if (!mapData) return mapData;
+    if (!basemapView) return basemapView;
     const routeId = directions.visible && directions.selectedAlternative ? directions.target?.featureId : null;
     const preview = featureStylePreview;
-    if (!routeId && !preview) return mapData;
+    if (!routeId && !preview) return basemapView;
     // Preview is local render data: it never changes the persisted map or history.
-    return { ...mapData, layers: mapData.layers.map((layer) => ({ ...layer,
+    return { ...basemapView, layers: basemapView.layers.map((layer) => ({ ...layer,
       features: layer.features.filter((feature) => feature.id !== routeId).map((feature) => preview?.featureId === feature.id
         ? { ...feature, style: { ...feature.style, ...preview.style } } : feature),
     })) };
-  }, [mapData, directions.visible, directions.selectedAlternative, directions.target?.featureId, featureStylePreview]);
+  }, [basemapView, directions.visible, directions.selectedAlternative, directions.target?.featureId, featureStylePreview]);
   const presenting = (isMobile ? sheetState === 'collapsed' : sidebarCollapsed) && activeTool === 'pan' && !directions.visible && !featureDialog && !placeSearch.mode;
   useEffect(() => { setStoryDetailId(null); }, [presenting]);
   useEffect(() => {
@@ -857,7 +876,7 @@ export default function MapEditor({ mapId }) {
         action: requestError.latest.geometry ? 'feature.updated' : 'layer.updated',
         entity: requestError.latest,
       }) || current);
-      setToast(requestError.message || '内容已被他人更新');
+      setToast(requestError.message || text('内容已被他人更新', 'Content was updated by someone else'));
       return;
     }
     setToast(requestError.message);
@@ -876,6 +895,18 @@ export default function MapEditor({ mapId }) {
         replaceData(await api.updateMap(mapId, { ...body, expectedVersion: mapDataLatestRef.current?.version }));
       } else await performEdit('Map settings', (expectedFingerprint) => api.updateMap(mapId, { ...body, expectedFingerprint, expectedVersion: mapDataLatestRef.current?.version }));
     } catch (requestError) { handleWriteError(requestError); }
+  };
+  const changeBasemap = async (changes) => {
+    if (!canEdit) {
+      setMapData((current) => ({ ...current, ...changes }));
+      return;
+    }
+    setPendingBasemapChanges((pending) => [...pending, changes]);
+    try {
+      await updateMap(changes);
+    } finally {
+      setPendingBasemapChanges((pending) => pending.filter((change) => change !== changes));
+    }
   };
   const persistGeometry = (feature, geometry) => {
     if (!canEdit) return Promise.resolve();
@@ -971,7 +1002,9 @@ export default function MapEditor({ mapId }) {
     drawingSaveRef.current = true;
     try {
       setFeatureDialog({
-        name: { polygon: '未命名区域', rectangle: '未命名矩形', circle: '未命名圆形' }[tool] || '未命名线条',
+        name: lang === 'en'
+          ? ({ polygon: 'Untitled area', rectangle: 'Untitled rectangle', circle: 'Untitled circle' }[tool] || 'Untitled line')
+          : ({ polygon: '未命名区域', rectangle: '未命名矩形', circle: '未命名圆形' }[tool] || '未命名线条'),
         description: '',
         geometry,
         style: { color: isShape ? '#00897b' : '#e85d4a', fillColor: '#4db6ac', fillOpacity: 0.28, weight: 4 },
@@ -1006,13 +1039,14 @@ export default function MapEditor({ mapId }) {
       return;
     }
     if (activeTool === 'pan') {
+      if (!isMobile && placeSearch.mode === 'detail') backToSearchResults();
       setSelectedFeatureId(null);
       return;
     }
     if (!selectedLayer) return;
     const point = [latlng.lng, latlng.lat];
     if (activeTool === 'marker') {
-      setFeatureDialog({ name: '新地点', description: '', geometry: { type: 'Point', coordinates: point }, style: { color: selectedLayer.style.color || '#1a73e8' }, layerId: selectedLayer.id });
+      setFeatureDialog({ name: text('新地点', 'New place'), description: '', geometry: { type: 'Point', coordinates: point }, style: { color: selectedLayer.style.color || '#1a73e8' }, layerId: selectedLayer.id });
       setHoverPoint(null);
       setActiveTool('pan');
       return;
@@ -1068,7 +1102,7 @@ export default function MapEditor({ mapId }) {
     if (isMobile) setSheetState('half');
     if (edit && feature.style?.routeData) {
       directions.openFrom({ savedFeature: feature, layerId: layer.id, featureId: feature.id });
-    } else if (edit) setFeatureDialog({ ...feature, layerId: layer.id });
+    } else if (edit) setDetailFeature(feature);
   }, [directions.close, directions.openFrom, isMobile, placeSearch.clear]);
 
   const uploadFeatureAttachments = async (featureId, files) => {
@@ -1076,7 +1110,7 @@ export default function MapEditor({ mapId }) {
     try {
       setSaving(true);
       const data = await performEdit('Upload attachments', () => api.uploadAttachments(featureId, files), {record: false});
-      setToast(`已上传 ${files.length} 个附件`);
+      setToast(text(`已上传 ${files.length} 个附件`, `${files.length} attachments uploaded`));
       return attachmentsForFeature(data, featureId);
     } catch (requestError) {
       setSaving(false);
@@ -1088,7 +1122,7 @@ export default function MapEditor({ mapId }) {
   const requestQuickMedia = (feature) => {
     if (!canEdit) return;
     if ((feature.attachments?.length || 0) >= MAX_ATTACHMENTS_PER_FEATURE) {
-      setToast(`每个地点最多保存 ${MAX_ATTACHMENTS_PER_FEATURE} 个附件`);
+      setToast(text(`每个地点最多保存 ${MAX_ATTACHMENTS_PER_FEATURE} 个附件`, `Each place can have up to ${MAX_ATTACHMENTS_PER_FEATURE} attachments`));
       return;
     }
     setQuickMediaFeatureId(feature.id);
@@ -1104,7 +1138,7 @@ export default function MapEditor({ mapId }) {
       return;
     }
     try {
-      const files = validateMediaSelection(selectedFiles, targetFeature.attachments?.length || 0);
+      const files = validateMediaSelection(selectedFiles, targetFeature.attachments?.length || 0, lang);
       await uploadFeatureAttachments(targetFeature.id, files);
       setSelectedFeatureId(targetFeature.id);
     } catch (requestError) {
@@ -1119,9 +1153,9 @@ export default function MapEditor({ mapId }) {
     const coordinates = `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`;
     try {
       await navigator.clipboard.writeText(coordinates);
-      setToast('坐标已复制');
+      setToast(text('坐标已复制', 'Coordinates copied'));
     } catch {
-      setToast(`坐标：${coordinates}`);
+      setToast(text(`坐标：${coordinates}`, `Coordinates: ${coordinates}`));
     }
   };
 
@@ -1133,7 +1167,7 @@ export default function MapEditor({ mapId }) {
   const applyCardStyle = async (feature, style) => {
     try {
       if (!await applyStyle(feature, style)) return false;
-      setToast('要素样式已更新');
+      setToast(text('要素样式已更新', 'Feature style updated'));
       return true;
     } catch (requestError) {
       setToast(requestError.message);
@@ -1176,25 +1210,40 @@ export default function MapEditor({ mapId }) {
     return column;
   };
 
-  const saveCardDetails = async (feature, changes) => {
-    try {
-      setSaving(true);
-      const data = await performEdit('Edit feature details', (expectedFingerprint) => api.updateFeature(feature.id, { ...changes, expectedFingerprint, expectedVersion: feature.version }));
-      replaceData(data);
-      setSelectedFeatureId(feature.id);
-      setToast('要素信息已保存');
-    } catch (requestError) {
-      handleWriteError(requestError);
-      throw requestError;
-    }
+  const saveFeatureStory = async ({ name, detail_blocks: blocks }) => {
+    const openingFeature = detailFeature;
+    if (!openingFeature) return false;
+    const nameChanged = name !== openingFeature.name;
+    const storyChanged = blocks !== undefined;
+    if (!nameChanged && !storyChanged) return true;
+    await performEdit('Edit feature story', (expectedFingerprint) => {
+      const feature = mapDataLatestRef.current.layers.flatMap((layer) => layer.features).find((item) => item.id === openingFeature.id);
+      if (!feature) throw new Error(text('这个地图要素已不存在。', 'This map feature no longer exists.'));
+      const openingBlocks = openingFeature.detail_blocks ?? null;
+      if (
+        (nameChanged && feature.name !== openingFeature.name)
+        || (storyChanged && (JSON.stringify(feature.detail_blocks ?? null) !== JSON.stringify(openingBlocks)
+          || (openingBlocks === null && feature.description !== openingFeature.description)))
+      ) {
+        throw new Error(text('这篇详情已被更新。你的草稿仍在，请先复制修改内容再重新打开。', 'This story changed elsewhere. Your draft is still here. Copy your changes before reopening.'));
+      }
+      return api.updateFeature(feature.id, {
+        ...(nameChanged ? { name } : {}),
+        ...(storyChanged ? { detail_blocks: blocks } : {}),
+        expectedVersion: feature.version,
+        expectedFingerprint,
+      });
+    });
+    setToast(text('图文详情已保存', 'Story saved'));
+    return true;
   };
 
   const deleteFeatureFromCard = async (feature) => {
     if (!canEdit) return false;
-    if (!window.confirm(`删除${feature.type === 'Point' ? '地点' : '要素'}“${feature.name}”？`)) return;
+    if (!window.confirm(text(`删除${feature.type === 'Point' ? '地点' : '要素'}“${feature.name}”？`, `Delete ${feature.type === 'Point' ? 'place' : 'feature'} “${feature.name}”?`))) return;
     try {
       if (!await deleteFeature(feature)) return false;
-      setToast('要素已删除');
+      setToast(text('要素已删除', 'Feature deleted'));
       return true;
     } catch (requestError) {
       setSaving(false);
@@ -1207,7 +1256,7 @@ export default function MapEditor({ mapId }) {
     try {
       setSaving(true);
       const data = await performEdit('Delete attachment', () => api.deleteAttachment(attachmentId), {record: false});
-      setToast('附件已删除');
+      setToast(text('附件已删除', 'Attachment deleted'));
       return attachmentsForFeature(data, featureId);
     } catch (requestError) {
       setSaving(false);
@@ -1228,14 +1277,20 @@ export default function MapEditor({ mapId }) {
       delete featurePayload.attachments;
       let featureId = payload.id;
       if (payload.id) {
-        replaceData(await performEdit('Edit feature', (expectedFingerprint) => api.updateFeature(payload.id, {
-          expectedFingerprint,
-          name: featurePayload.name,
-          description: featurePayload.description,
-          style: featurePayload.style,
-          layerId: featurePayload.layerId,
-          expectedVersion: featurePayload.version ?? payload.version,
-        })));
+        await performEdit('Edit feature settings', (expectedFingerprint) => {
+          const layer = mapDataLatestRef.current.layers.find((item) => item.features.some((feature) => feature.id === payload.id));
+          const current = layer?.features.find((feature) => feature.id === payload.id);
+          if (!current) throw new Error(text('这个地图要素已不存在。', 'This map feature no longer exists.'));
+          if (layer.id !== featureDialog.layerId || JSON.stringify(current.style) !== JSON.stringify(featureDialog.style)) {
+            throw new Error(text('要素设置已更新，请重新打开后再修改。', 'Feature settings changed. Reopen them before editing.'));
+          }
+          return api.updateFeature(payload.id, {
+            style: featurePayload.style,
+            layerId: featurePayload.layerId,
+            expectedFingerprint,
+            expectedVersion: current.version,
+          });
+        });
       } else {
         const created = await addFeature(featurePayload.layerId, featurePayload);
         featureId = created.id;
@@ -1245,14 +1300,16 @@ export default function MapEditor({ mapId }) {
       if (pendingFiles.length) await uploadFeatureAttachments(featureId, pendingFiles);
       setFeatureDialog(null);
       if (!payload.id) setSelectedFeatureId(featureId);
-      setToast(historyWarning || (pendingFiles.length ? `要素已保存，并上传 ${pendingFiles.length} 个附件` : '要素已保存'));
+      setToast(historyWarning || (pendingFiles.length
+        ? text(`要素已保存，并上传 ${pendingFiles.length} 个附件`, `Feature saved and ${pendingFiles.length} attachments uploaded`)
+        : text('要素已保存', 'Feature saved')));
       return true;
     } catch (requestError) {
       setSaving(false);
       if (createdFeatureId !== null) {
         setFeatureDialog(null);
         setSelectedFeatureId(createdFeatureId);
-        setToast(`要素已保存，但附件上传失败：${requestError.message}`);
+        setToast(text(`要素已保存，但附件上传失败：${requestError.message}`, `Feature saved, but attachment upload failed: ${requestError.message}`));
         return true;
       }
       setToast(requestError.message);
@@ -1290,7 +1347,7 @@ export default function MapEditor({ mapId }) {
 
   const removeLayer = async (layer) => {
     if (!canEdit) return false;
-    if (!window.confirm(`删除“${layer.name}”及其中的 ${layer.features.length} 个要素？`)) return false;
+    if (!window.confirm(text(`删除“${layer.name}”及其中的 ${layer.features.length} 个要素？`, `Delete “${layer.name}” and its ${layer.features.length} features?`))) return false;
     try { await performEdit('Delete layer', (expectedFingerprint) => api.deleteLayer(layer.id, { expectedFingerprint }), { record: !layer.features.some((feature) => feature.attachments?.length) }); setLayerMenu(null); return true; } catch (requestError) { handleWriteError(requestError); return false; }
   };
 
@@ -1418,10 +1475,10 @@ export default function MapEditor({ mapId }) {
     if (!file || !selectedLayer) return;
     try {
       setSaving(true);
-      const features = await parseImportFile(file);
-      if (!features.length) throw new Error('文件中没有可识别的坐标或 GeoJSON 要素');
+      const features = await parseImportFile(file, lang);
+      if (!features.length) throw new Error(text('文件中没有可识别的坐标或 GeoJSON 要素', 'No recognizable coordinates or GeoJSON features were found in the file'));
       await performEdit('Import features', (expectedFingerprint) => api.importFeatures(selectedLayer.id, { fileName: file.name, format: file.name.split('.').pop(), features, expectedFingerprint }));
-      setToast(`已导入 ${features.length} 个要素`);
+      setToast(text(`已导入 ${features.length} 个要素`, `${features.length} features imported`));
     } catch (requestError) { setSaving(false); setToast(requestError.message); }
   };
 
@@ -1443,10 +1500,12 @@ export default function MapEditor({ mapId }) {
   if (loading) return <div className="full-loading"><span className="brand-mark"><i /><i /><i /></span><p>{t('common.loading')}</p></div>;
   if (error || !mapData) return <div className="full-error"><CircleHelp size={38} /><h1>{t('editor.mapDeleted')}</h1><p>{error}</p><button className="primary-button" onClick={() => goBack()}>{t('editor.backLibrary')}</button></div>;
 
-  const activeBaseMapKey = normalizeBaseMapKey(mapData.base_map);
   const previewMode = new URLSearchParams(window.location.search).get('preview') === '1';
   const draftFeature = featureDialog && !featureDialog.id ? featureDialog : null;
   const draftPoint = draftFeature?.geometry?.type === 'Point' ? draftFeature : null;
+  const editingStoryFeature = detailFeature
+    ? mapData.layers.flatMap((layer) => layer.features).find((feature) => feature.id === detailFeature.id) ?? detailFeature
+    : null;
   const selectedCard = selectedFeatureContext && editingFeatureId !== selectedFeatureId ? (
     <FeatureCard
       key={selectedFeatureId}
@@ -1462,7 +1521,7 @@ export default function MapEditor({ mapId }) {
         const featureId = selectedFeatureContext.feature.id;
         setFeatureStylePreview((current) => style ? { featureId, style } : current?.featureId === featureId ? null : current);
       }}
-      onSave={(changes) => saveCardDetails(selectedFeatureContext.feature, changes)}
+      onEditDetails={() => setDetailFeature(selectedFeatureContext.feature)}
       onMedia={() => requestQuickMedia(selectedFeatureContext.feature)}
       onDeleteAttachment={deleteFeatureAttachment}
       onAdjust={() => setEditingFeatureId(selectedFeatureId)}
@@ -1488,7 +1547,8 @@ export default function MapEditor({ mapId }) {
     content: <DraftFeatureCard key={JSON.stringify(draftFeature.geometry)} feature={draftFeature} onSave={saveFeatureDialog} onCancel={closeFeatureDialog} />,
   } : activeCandidate?.position && placeSearch.mode === 'detail' ? {
     position: activeCandidate.position,
-    content: <SearchPlaceCard search={searchPanelState} onAdd={addSearchResult} onDirections={(place) => openDirections({ to: place })} onClose={backToSearchResults} canAdd={Boolean(canEdit && selectedLayer)} layerName={selectedLayer?.name} />,
+    content: <SearchPlacePopup place={activeCandidate} error={placeSearch.error} canAdd={Boolean(canEdit && selectedLayer)}
+      layerName={selectedLayer?.name} onAdd={addSearchResult} onDirections={place => openDirections({ to: place })} />,
   } : selectedCard && selectedPopupPosition ? {
     position: selectedPopupPosition,
     content: selectedCard,
@@ -1512,17 +1572,17 @@ export default function MapEditor({ mapId }) {
 
   const locateUser = () => {
     if (!navigator.geolocation) {
-      setToast('当前浏览器不支持定位。');
+      setToast(text('当前浏览器不支持定位。', 'Location is unavailable in this browser.'));
       return;
     }
     navigator.geolocation.getCurrentPosition(({ coords }) => {
       mapRef.current?.setView([coords.longitude, coords.latitude], 16);
-    }, (locationError) => setToast(locationError.message || '无法获取当前位置。'));
+    }, (locationError) => setToast(locationError.message || text('无法获取当前位置。', 'Unable to get your current location.')));
   };
 
   const routeEditor = <div ref={routeEditorRef} className="route-edit-slot"><DirectionsPanel directions={directions} lang={lang} canSave={canEdit && !editorHistory.busy} embedded onClose={directions.close} /></div>;
 
-  if (previewMode) return <SharedMapViewer key={mapData.id} mapData={mapData} onSaveStoryOrder={canEdit ? (featureIds, expectedVersion) => performEdit('Story order', (expectedFingerprint) => api.saveStoryOrder(mapId, { featureIds, expectedVersion, expectedFingerprint })) : undefined} onExit={() => goBack(`/maps/${mapId}`)} />;
+  if (previewMode) return <SharedMapViewer key={mapData.id} mapData={basemapView} onSaveStoryOrder={canEdit ? (featureIds, expectedVersion) => performEdit('Story order', (expectedFingerprint) => api.saveStoryOrder(mapId, { featureIds, expectedVersion, expectedFingerprint })) : undefined} onExit={() => goBack(`/maps/${mapId}`)} />;
 
   return (
     <main className={`editor-page${presenting ? ' story-browsing' : ''}`}>
@@ -1533,6 +1593,7 @@ export default function MapEditor({ mapId }) {
             <div className="map-menu-anchor" data-map-menu-root>
               <button className="icon-button" onClick={() => setMoreMenu((value) => !value)} aria-label={t('editor.mapMenu')}><MoreVertical size={20} /></button>
               {moreMenu ? <div className="popup-menu map-more-menu">
+                <LanguageSwitch className="editor-menu-language" />
                 <button onClick={() => { exportKml(mapData); setMoreMenu(false); }}><Download size={16} /> {t('editor.exportKml')}</button>
                 <button onClick={() => { exportGeoJson(mapData); setMoreMenu(false); }}><Download size={16} /> {t('editor.exportGeoJson')}</button>
                 <button disabled={!canEdit} onClick={saveDefaultView}><LocateFixed size={16} /> {t('editor.setDefaultView')}</button>
@@ -1542,7 +1603,7 @@ export default function MapEditor({ mapId }) {
           <button className="sidebar-collapse-toggle" onClick={() => setSidebarCollapsed((value) => !value)} aria-label={sidebarCollapsed ? t('editor.expandPanel') : t('editor.collapsePanel')} aria-expanded={!sidebarCollapsed} title={sidebarCollapsed ? t('editor.expandPanel') : t('editor.collapsePanel')}>{sidebarCollapsed ? <ChevronRight size={18} /> : <ChevronDown size={18} />}</button>
           <MapDescriptionInput readOnly={!canEdit} value={mapData.description} onChange={(event) => setMapData({ ...mapData, description: event.target.value })} onBlur={(event) => updateMap({ description: event.target.value })} aria-label={t('editor.mapDescription')} placeholder={canEdit ? text('添加地图说明', 'Add a description') : ''} />
           <p className="save-status" role="status">
-            <span>{text('上次编辑', 'Last edited')} {formatDate(mapData.updated_at)}</span>
+            <span>{text('上次编辑', 'Last edited')} {formatDate(mapData.updated_at, lang)}</span>
             <span className="map-save-indicator" title={`${canEdit ? ((saving || editorHistory.busy) ? t('editor.saving') : t('editor.allSaved')) : t('editor.readOnly')}${realtimeStatus === 'joined' || realtimeStatus === 'connected' ? ` · ${t('editor.realtimeOn')}` : realtimeStatus === 'reconnecting' ? ` · ${t('editor.reconnecting')}` : ''}`}>
               {(saving || editorHistory.busy) ? <LoaderCircle size={17} className="map-save-spinner" /> : canEdit ? <Check size={17} /> : <Eye size={17} />}
               <span className="visually-hidden">{canEdit ? ((saving || editorHistory.busy) ? t('editor.saving') : t('editor.allSaved')) : t('editor.readOnly')}</span>
@@ -1561,11 +1622,11 @@ export default function MapEditor({ mapId }) {
           <header><Route size={17} /><b>{text('无标题路线', 'Untitled directions')}</b><button className="icon-button" onClick={directions.close} aria-label={text('关闭路线图层', 'Close directions layer')}><X size={16} /></button></header>
           {routeEditor}
         </section> : null}
-        <LayerPanel layers={mapData.layers} selectedLayerId={selectedLayerId} selectedFeatureId={selectedFeatureId} expandedLayers={expandedLayers} onToggleExpanded={(id) => setExpandedLayers((current) => ({...current,[id]:!current[id]}))} onSelectLayer={setSelectedLayerId} onSelectFeature={(feature, layer, edit, focus, position) => selectFeature(feature, layer, edit, focus, position, { immediate: true })} onToggleLayer={toggleLayer} onRenameLayer={renameLayer} onDeleteLayer={removeLayer} onImport={(layer) => {setSelectedLayerId(layer.id); importRef.current?.click();}} onTable={setTableLayer} onExport={exportCsv} onFeatureStyle={(feature,layer) => setStyleTarget(styleTarget?.feature?.id === feature.id ? null : {layerId:layer.id,feature})} onLayerStyle={setLayerStyleTarget} onEditFeature={(feature,layer) => setFeatureDialog({...feature,layerId:layer.id})} onReorderLayers={(layerIds) => performEdit('Reorder layers',(expectedFingerprint) => api.reorderLayers(mapId,{layerIds,expectedFingerprint,expectedVersion:mapDataLatestRef.current.version}))} onReorderFeatures={(layerId,featureIds) => performEdit('Reorder features',(expectedFingerprint) => api.reorderFeatures(mapId,{layerId,featureIds,expectedFingerprint,expectedVersion:mapDataLatestRef.current.version}))} onMoveFeature={(featureId,layerId,index) => performEdit('Move feature to layer',(expectedFingerprint) => {const feature=mapDataLatestRef.current.layers.flatMap((layer)=>layer.features).find((item)=>item.id===featureId);return api.moveFeature(featureId,{layerId,index,expectedFingerprint,expectedVersion:feature?.version});})} canEdit={canEdit && !editorHistory.busy && !draftFeature} peers={peers} user={user} t={t} lang={lang} renderDirections={(layer) => directions.visible && layer.id === directions.target?.layerId ? routeEditor : null} onEditDirections={(layer, feature) => openDirections({ savedFeature: feature, layerId: layer.id, featureId: feature.id })} renderFeatureStyle={(feature, layer, anchorRef) => styleTarget?.feature?.id === feature.id ? <MarkerStylePopover key={feature.id} anchorRef={anchorRef} name={feature.name} color={feature.style?.color || layer.style?.color || '#1a73e8'} icon={feature.style?.icon || layer.style?.icon} inheritIcon={!feature.style?.icon} showIcons={feature.type === 'Point'} featureType={feature.type} featureStyle={feature.style} layerStyle={layer.style} busy={editorHistory.busy} lang={lang} onSave={(style) => applyStyle(feature, style, true)} onPreview={(style) => setFeatureStylePreview((current) => style ? { featureId: feature.id, style } : current?.featureId === feature.id ? null : current)} onClose={() => setStyleTarget((current) => current?.feature?.id === feature.id ? null : current)} /> : null} />
+        <LayerPanel layers={mapData.layers} selectedLayerId={selectedLayerId} selectedFeatureId={selectedFeatureId} expandedLayers={expandedLayers} onToggleExpanded={(id) => setExpandedLayers((current) => ({...current,[id]:!current[id]}))} onSelectLayer={setSelectedLayerId} onSelectFeature={(feature, layer, edit, focus, position) => selectFeature(feature, layer, edit, focus, position, { immediate: true })} onToggleLayer={toggleLayer} onRenameLayer={renameLayer} onDeleteLayer={removeLayer} onImport={(layer) => {setSelectedLayerId(layer.id); importRef.current?.click();}} onTable={setTableLayer} onExport={exportCsv} onFeatureStyle={(feature,layer) => setStyleTarget(styleTarget?.feature?.id === feature.id ? null : {layerId:layer.id,feature})} onLayerStyle={setLayerStyleTarget} onEditFeature={setDetailFeature} onFeatureSettings={(feature, layer) => setFeatureDialog({ ...feature, layerId: layer.id })} onReorderLayers={(layerIds) => performEdit('Reorder layers',(expectedFingerprint) => api.reorderLayers(mapId,{layerIds,expectedFingerprint,expectedVersion:mapDataLatestRef.current.version}))} onReorderFeatures={(layerId,featureIds) => performEdit('Reorder features',(expectedFingerprint) => api.reorderFeatures(mapId,{layerId,featureIds,expectedFingerprint,expectedVersion:mapDataLatestRef.current.version}))} onMoveFeature={(featureId,layerId,index) => performEdit('Move feature to layer',(expectedFingerprint) => {const feature=mapDataLatestRef.current.layers.flatMap((layer)=>layer.features).find((item)=>item.id===featureId);return api.moveFeature(featureId,{layerId,index,expectedFingerprint,expectedVersion:feature?.version});})} canEdit={canEdit && !editorHistory.busy && !draftFeature} peers={peers} user={user} t={t} lang={lang} renderDirections={(layer) => directions.visible && layer.id === directions.target?.layerId ? routeEditor : null} onEditDirections={(layer, feature) => openDirections({ savedFeature: feature, layerId: layer.id, featureId: feature.id })} renderFeatureStyle={(feature, layer, anchorRef) => styleTarget?.feature?.id === feature.id ? <MarkerStylePopover key={feature.id} anchorRef={anchorRef} name={feature.name} color={feature.style?.color || layer.style?.color || '#1a73e8'} icon={feature.style?.icon || layer.style?.icon} inheritIcon={!feature.style?.icon} showIcons={feature.type === 'Point'} featureType={feature.type} featureStyle={feature.style} layerStyle={layer.style} busy={editorHistory.busy} lang={lang} onSave={(style) => applyStyle(feature, style, true)} onPreview={(style) => setFeatureStylePreview((current) => style ? { featureId: feature.id, style } : current?.featureId === feature.id ? null : current)} onClose={() => setStyleTarget((current) => current?.feature?.id === feature.id ? null : current)} /> : null} />
       </MobileSheet>
 
       <section className="map-workspace">
-        <BaseMapPicker value={activeBaseMapKey} open={basePicker} onToggle={() => setBasePicker((value) => !value)} onChange={(key) => { if (canEdit) updateMap({ base_map: key }); else setMapData((current) => ({ ...current, base_map: key })); setBasePicker(false); }} lang={lang} />
+        <BaseMapPicker value={basemapView.base_map} features={basemapView.base_map_features} open={basePicker} onToggle={() => setBasePicker((value) => !value)} onChange={changeBasemap} lang={lang} />
         <button className="mobile-panel-toggle" onClick={() => setSheetState((current) => current === 'collapsed' ? 'half' : 'collapsed')} aria-label={t('editor.layerPanel')}><Menu size={20} /></button>
         <form className="map-search-bar" onSubmit={searchPlaces}>
           <Search className="search-leading-icon" size={20} />
@@ -1637,7 +1698,7 @@ export default function MapEditor({ mapId }) {
           selectedFeatureId={selectedFeatureId}
         />
         {presenting ? <button className="story-panel-reopen" onClick={() => { setSidebarCollapsed(false); setSheetState('half'); }} aria-label={text('展开内容面板', 'Show content panel')}><ChevronRight size={23} /></button> : null}
-        {presenting ? <StoryPresentation records={storyRecords} selectedId={selectedFeatureId} showDetails={storyDetailId !== null && storyDetailId === selectedFeatureId} onCloseDetails={() => setStoryDetailId(null)} onSelect={selectStoryRecord} text={text} /> : null}
+        {presenting ? <StoryPresentation records={storyRecords} selectedId={selectedFeatureId} showDetails={storyDetailId !== null && storyDetailId === selectedFeatureId} onCloseDetails={() => setStoryDetailId(null)} onEditDetails={canEdit && !editorHistory.busy ? setDetailFeature : undefined} onSelect={selectStoryRecord} text={text} /> : null}
         <div className="map-account-actions">
           <LanguageSwitch className="editor-lang-switch" />
           <div className="presence-avatars" aria-label={t('editor.collaborators')}>
@@ -1661,9 +1722,17 @@ export default function MapEditor({ mapId }) {
         <div className="map-control-stack"><button onClick={async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else if (document.querySelector('.editor-page').requestFullscreen) await document.querySelector('.editor-page').requestFullscreen(); else setToast(text('当前浏览器不支持全屏。', 'Fullscreen is unavailable.')); } catch { setToast(text('无法进入全屏。', 'Unable to enter fullscreen.')); } }} aria-label={text('全屏', 'Fullscreen')}>{fullscreen ? <Minimize size={19} /> : <Maximize size={19} />}</button><span /><button onClick={locateUser} aria-label={t('editor.locate')}><LocateFixed size={19} /></button><span /><button disabled={zoomState.zoom === null || zoomState.zoom >= zoomState.maxZoom} onClick={() => mapRef.current?.zoomIn()} aria-label={t('editor.zoomIn')}><ZoomIn size={19} /></button><button disabled={zoomState.zoom === null || zoomState.zoom <= zoomState.minZoom} onClick={() => mapRef.current?.zoomOut()} aria-label={t('editor.zoomOut')}><ZoomOut size={19} /></button></div>
       </section>
 
-      <input ref={importRef} type="file" className="visually-hidden" accept=".csv,.tsv,.geojson,.json,.kml,.gpx" onChange={importFile} />
-      <input ref={quickMediaInputRef} type="file" className="visually-hidden" accept={MEDIA_ACCEPT} multiple onChange={handleQuickMediaSelection} aria-label="上传地点图片或视频" />
-      {featureDialog && !draftFeature ? <FeatureDialog feature={featureDialog} layers={contentLayers} defaultLayerId={selectedLayer?.id} onSave={saveFeatureDialog} onUploadAttachments={uploadFeatureAttachments} onDeleteAttachment={deleteFeatureAttachment} onDelete={(feature) => { if (window.confirm(`删除“${feature.name}”？`)) { deleteFeature(feature); setFeatureDialog(null); } }} onClose={() => setFeatureDialog(null)} /> : null}
+      <input ref={importRef} type="file" className="visually-hidden" accept=".csv,.tsv,.geojson,.json,.kml,.gpx" onChange={importFile} aria-label={t('editor.import')} />
+      <input ref={quickMediaInputRef} type="file" className="visually-hidden" accept={MEDIA_ACCEPT} multiple onChange={handleQuickMediaSelection} aria-label={text('上传地点图片或视频', 'Upload place images or videos')} />
+      {featureDialog && !draftFeature ? <FeatureDialog feature={featureDialog} layers={contentLayers} defaultLayerId={selectedLayer?.id} onSave={saveFeatureDialog} onUploadAttachments={uploadFeatureAttachments} onDeleteAttachment={deleteFeatureAttachment} onDelete={(feature) => { if (window.confirm(text(`删除“${feature.name}”？`, `Delete “${feature.name}”?`))) { deleteFeature(feature); setFeatureDialog(null); } }} onClose={() => setFeatureDialog(null)} /> : null}
+      {editingStoryFeature ? <FeatureDetailEditor
+        key={editingStoryFeature.id}
+        feature={editingStoryFeature}
+        lang={lang}
+        onClose={() => setDetailFeature(null)}
+        onSave={saveFeatureStory}
+        onUpload={(files) => uploadFeatureAttachments(editingStoryFeature.id, files)}
+      /> : null}
       {layerStyleTarget ? <LayerStyleDialog layer={layerStyleTarget} onSave={applyLayerStyle} onClose={()=>setLayerStyleTarget(null)} lang={lang} /> : null}
       {shortcutDialog ? <Modal title={text('键盘快捷键','Keyboard shortcuts')} onClose={()=>setShortcutDialog(false)}><div className="editor-shortcuts"><p>Ctrl / ⌘ + Z — {text('撤销','Undo')}</p><p>Ctrl / ⌘ + Shift + Z / Ctrl + Y — {text('重做','Redo')}</p><p>Backspace / Delete — {text('移除最后顶点或删除选中要素','Remove last point or selected feature')}</p><p>Enter — {text('完成绘制','Finish drawing')}</p><p>Escape — {text('关闭菜单或取消当前工具','Close menu or cancel current tool')}</p><p>H / M / L / P / R / D — {text('平移 / 标记 / 线 / 区域 / 路线 / 测距','Pan / Marker / Line / Shape / Directions / Measure')}</p><p>Ctrl / ⌘ + K — {text('搜索','Search')}</p><p>Alt + ↑ / ↓ — {text('在图层排序按钮上移动项目','Move focused layer or feature')}</p></div></Modal> : null}
       {shareDialog ? <ShareDialog map={mapData} share={share} onGenerate={generateShare} onClose={() => setShareDialog(false)} /> : null}

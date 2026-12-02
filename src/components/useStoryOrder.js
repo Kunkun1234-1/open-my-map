@@ -43,7 +43,7 @@ function writeLocalOrder(mapId, featureIds) {
   }
 }
 
-export default function useStoryOrder({ mapData, onSaveOrder, localOnly = false }) {
+export default function useStoryOrder({ mapData, onSaveOrder, localOnly = false, lang = 'zh' }) {
   const initialOrder = () => (localOnly ? readLocalOrder(mapData) : storyOrderForMap(mapData));
   const [order, setOrder] = useState(initialOrder);
   const [saving, setSaving] = useState(false);
@@ -93,7 +93,7 @@ export default function useStoryOrder({ mapData, onSaveOrder, localOnly = false 
     if (nextOrder === currentOrder || sameOrder(currentOrder, nextOrder)) return false;
 
     if (!localOnly && typeof saveRef.current !== 'function') {
-      setError('编辑权限仍在加载，请稍后再试。');
+      setError((lang === 'en' ? 'Edit permissions are still loading. Please try again.' : '编辑权限仍在加载，请稍后再试。'));
       return false;
     }
 
@@ -139,15 +139,15 @@ export default function useStoryOrder({ mapData, onSaveOrder, localOnly = false 
         }
         needsRefreshRef.current = true;
         setNeedsRefresh(true);
-        setError('故事顺序已保存，但最新状态未能验证。请刷新地图后继续调整。');
+        setError((lang === 'en' ? 'The order was saved. Refresh the map before moving more records.' : '故事顺序已保存，但最新状态未能验证。请刷新地图后继续调整。'));
         return false;
       }
       const serverOrder = storyOrderForMap(mapRef.current);
       orderRef.current = serverOrder;
       setOrder(serverOrder);
       setError(saveError?.conflict || saveError?.status === 409
-        ? '地图已被更新，顺序已恢复为最新状态。请重新拖动。'
-        : saveError?.message || '故事顺序保存失败，已恢复保存前的顺序。');
+        ? (lang === 'en' ? 'The map has changed. The latest order is shown. Drag the record again.' : '地图已被更新，顺序已恢复为最新状态。请重新拖动。')
+        : saveError?.message || (lang === 'en' ? 'The order could not be saved. The previous order has been restored.' : '故事顺序保存失败，已恢复保存前的顺序。'));
       return false;
     } finally {
       if (mountedRef.current && request === requestRef.current && mapId === mapRef.current?.id) {
@@ -155,7 +155,7 @@ export default function useStoryOrder({ mapData, onSaveOrder, localOnly = false 
         setSaving(false);
       }
     }
-  }, [localOnly]);
+  }, [lang, localOnly]);
 
   return { order, saving, needsRefresh, error, move };
 }

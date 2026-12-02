@@ -1,0 +1,838 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<link rel="icon" href="data:,">
+<title>透视隧道跑酷</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --background: #02040c;
+    --cyan: #92f8ff;
+    --white: #f2faff;
+    --muted: #adc6db;
+    --line: #4c9fb3;
+    --bar: #030711;
+    --demo: #ffdf9a;
+    font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--background); color: var(--white); overflow: hidden; }
+  [hidden] { display: none !important; }
+
+  main { position: relative; width: 100%; height: 100vh; height: 100dvh; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; }
+  button { color: inherit; font: inherit; cursor: pointer; touch-action: manipulation; }
+  button:focus-visible { outline: 2px solid var(--white); outline-offset: 4px; }
+
+  .hud, .controls {
+    position: absolute;
+    inset-inline: 0;
+    display: grid;
+    align-items: center;
+    background: var(--bar);
+    z-index: 2;
+  }
+
+  .hud {
+    top: 0;
+    grid-template-columns: 1.24fr 1.25fr .8fr .92fr;
+    min-height: clamp(76px, 10.2vh, 105px);
+    border-bottom: 1px solid var(--line);
+    padding: 5px clamp(18px, 3vw, 56px);
+  }
+
+  h1 {
+    display: flex;
+    align-items: center;
+    gap: clamp(13px, 1.7vw, 27px);
+    margin: 0;
+    color: var(--cyan);
+    white-space: nowrap;
+    font-size: clamp(20px, 2.3vw, 42px);
+    font-weight: 750;
+    letter-spacing: .045em;
+  }
+
+  .tunnel-mark { position: relative; display: block; width: 1.54em; height: 1em; flex: none; }
+  .tunnel-mark i {
+    position: absolute;
+    top: 50%;
+    width: 1em;
+    height: 1em;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+    transform: translateY(-50%);
+  }
+  .tunnel-mark i:nth-child(2) { left: .44em; font-size: .85em; }
+  .tunnel-mark i:nth-child(3) { left: .94em; font-size: .65em; }
+
+  .stat {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(10px, 1.45vw, 25px);
+    white-space: nowrap;
+  }
+  .stat + .stat { border-left: 1px solid #2b5a70; }
+  .stat-label { color: var(--muted); font-size: clamp(15px, 1.5vw, 26px); font-weight: 650; }
+  .stat strong {
+    font-size: clamp(27px, 3.25vw, 56px);
+    font-weight: 780;
+    line-height: 1;
+    letter-spacing: -.035em;
+    font-variant-numeric: tabular-nums;
+  }
+  .score strong { font-size: clamp(46px, 5.45vw, 94px); line-height: .92; letter-spacing: -.05em; }
+  #level { color: var(--cyan); }
+  #level.slowed { color: #ff7c82; }
+
+  .controls {
+    bottom: 0;
+    grid-template-columns: 1.18fr 1.05fr .77fr;
+    min-height: clamp(60px, 8vh, 82px);
+    border-top: 1px solid var(--line);
+    padding: 8px 4vw;
+  }
+  .control-group {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(8px, 1vw, 16px);
+    min-width: 0;
+    white-space: nowrap;
+    font-size: clamp(14px, 1.45vw, 24px);
+    font-weight: 650;
+  }
+  .control-group + .control-group { border-left: 1px solid #2b5a70; }
+  .control-group button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    border: 0;
+    background: transparent;
+    padding: 2px;
+  }
+  .control-group .command { gap: clamp(8px, 1vw, 16px); }
+  kbd {
+    display: inline-grid;
+    min-width: 1.72em;
+    height: 1.58em;
+    place-items: center;
+    padding-inline: .25em;
+    border: 1px solid #75afc9;
+    border-radius: .24em;
+    background: #0a1626;
+    font: inherit;
+    line-height: 1;
+    color: #e7fcff;
+  }
+  .control-group button:hover kbd, .control-group button:active kbd { background: #174158; border-color: var(--cyan); }
+  #demo[aria-pressed="true"] { color: var(--demo); }
+  #demo[aria-pressed="true"] kbd { color: var(--demo); border-color: var(--demo); background: #2a201a; }
+
+  .launch {
+    position: absolute;
+    bottom: clamp(73px, 10vh, 105px);
+    left: 50%;
+    transform: translateX(-50%);
+    display: grid;
+    justify-items: center;
+    gap: 9px;
+    white-space: nowrap;
+  }
+  .launch button {
+    --cut: polygon(6% 0, 94% 0, 100% 24%, 100% 76%, 94% 100%, 6% 100%, 0 76%, 0 24%);
+    position: relative;
+    isolation: isolate;
+    min-width: clamp(182px, 21vw, 345px);
+    border: 0;
+    padding: .22em 1.35em .27em;
+    background: #8decff;
+    clip-path: var(--cut);
+    font-size: clamp(24px, 2.5vw, 43px);
+    font-weight: 750;
+    letter-spacing: .07em;
+  }
+  .launch button::before {
+    position: absolute;
+    z-index: -1;
+    inset: 2px;
+    content: "";
+    clip-path: var(--cut);
+    background: #06121f;
+  }
+  .launch button:hover::before, .launch button:focus-visible::before { background: #183f53; }
+  .launch p { margin: 0; color: var(--white); font-size: clamp(13px, 1.15vw, 20px); text-shadow: 0 1px 6px #02040c; }
+  .launch p b { color: #ff9c9f; font-weight: 700; }
+
+  .notice {
+    position: absolute;
+    left: 50%;
+    top: clamp(90px, 13vh, 146px);
+    transform: translateX(-50%);
+    text-align: center;
+    font-size: clamp(18px, 2.2vw, 38px);
+    font-weight: 770;
+    color: var(--cyan);
+    text-shadow: 0 2px 10px #02040c, 0 0 16px #176975;
+    pointer-events: none;
+  }
+  .notice[data-kind="hit"] { color: #ff9d9f; text-shadow: 0 2px 10px #02040c, 0 0 16px #92192c; }
+  .notice[data-kind="message"] { color: var(--demo); }
+
+  @media (max-width: 740px) {
+    .hud { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 8px 10px; row-gap: 6px; }
+    h1 { grid-column: 1 / -1; justify-content: center; font-size: clamp(17px, 4.1vw, 26px); }
+    .stat { flex-direction: column; gap: 3px; }
+    .stat-label { font-size: 13px; }
+    .stat strong { font-size: clamp(23px, 6vw, 36px); }
+    .score strong { font-size: clamp(29px, 7.75vw, 49px); }
+    .controls { grid-template-columns: 1fr 1.05fr .64fr; padding: 7px 6px; }
+    .control-group { gap: 3px; font-size: clamp(11px, 3.1vw, 16px); }
+    .control-group .command { gap: 5px; }
+    .lane-label, .secondary-key { display: none; }
+    .lane-key { min-width: 38px; min-height: 40px; }
+    .notice { top: 116px; }
+  }
+
+  @media (max-height: 500px) and (min-width: 741px) {
+    .hud { min-height: 57px; padding-block: 4px; }
+    .score strong { font-size: 45px; }
+    .stat:not(.score) strong { font-size: 30px; }
+    .controls { min-height: 46px; padding-block: 4px; }
+    .launch { bottom: 54px; gap: 4px; }
+    .launch button { font-size: 24px; }
+  }
+
+  @media (pointer: coarse) { .key-arrows { display: inline-grid; } .letter-key { display: none; } }
+</style>
+</head>
+<body>
+<main aria-label="透视隧道跑酷">
+  <canvas aria-hidden="true"></canvas>
+  <header class="hud">
+    <h1><span class="tunnel-mark" aria-hidden="true"><i></i><i></i><i></i></span>透视隧道跑酷</h1>
+    <div class="stat score"><span class="stat-label">分数</span><strong id="score">0000</strong></div>
+    <div class="stat"><span class="stat-label">速度档</span><strong id="level">01</strong></div>
+    <div class="stat"><span class="stat-label">最高分</span><strong id="best">0000</strong></div>
+  </header>
+
+  <div class="launch" id="launch">
+    <button id="start">开始跑酷</button>
+    <p>穿过青色环加分，避开<b>红色挡板</b></p>
+  </div>
+  <div id="notice" class="notice" role="status" hidden></div>
+
+  <footer class="controls" aria-label="游戏操作">
+    <div class="control-group">
+      <button class="lane-key" id="left" aria-label="向左切换轨道" aria-keyshortcuts="A ArrowLeft">
+        <kbd class="letter-key" aria-hidden="true">A</kbd><kbd class="secondary-key key-arrows" aria-hidden="true">←</kbd>
+      </button>
+      <button class="lane-key" id="right" aria-label="向右切换轨道" aria-keyshortcuts="D ArrowRight">
+        <kbd class="letter-key" aria-hidden="true">D</kbd><kbd class="secondary-key key-arrows" aria-hidden="true">→</kbd>
+      </button>
+      <span class="lane-label">切换轨道</span>
+    </div>
+    <div class="control-group">
+      <button id="demo" class="command" aria-pressed="false" aria-keyshortcuts="Space">
+        <kbd aria-hidden="true">空格</kbd><span id="demo-label">慢放演示</span>
+      </button>
+    </div>
+    <div class="control-group">
+      <button id="fullscreen" class="command" aria-pressed="false" aria-keyshortcuts="F">
+        <kbd aria-hidden="true">F</kbd><span id="fullscreen-label">全屏</span>
+      </button>
+    </div>
+  </footer>
+</main>
+
+<script>
+(() => {
+  "use strict";
+
+  const byId = id => document.getElementById(id);
+  const main = document.querySelector("main");
+  const canvas = document.querySelector("canvas");
+  const ctx = canvas.getContext("2d", { alpha: false });
+  const hud = document.querySelector(".hud");
+  const controls = document.querySelector(".controls");
+  const ui = {
+    score: byId("score"), level: byId("level"), best: byId("best"),
+    launch: byId("launch"), notice: byId("notice"), demo: byId("demo"),
+    demoLabel: byId("demo-label"), fullscreen: byId("fullscreen"),
+    fullscreenLabel: byId("fullscreen-label")
+  };
+
+  const TAU = Math.PI * 2;
+  const NEAR = 0.68;
+  const FAR = 37;
+  const PLAYER_Z = 2.25;
+  const FLOOR_Y = 0.88;
+  const LANE_W = 0.94;
+  const ROAD_W = LANE_W * 1.5;
+  const RADIUS_X = 2.45;
+  const RADIUS_Y = 1.34;
+  const SLOW_MOTION = 0.3;
+  const RING_POINTS = 10;
+  const BEST_KEY = "perspective-tunnel-runner.best.v1";
+  const INITIAL_SPEED = 4.6;
+  const SPEED_PER_LEVEL = 1.65;
+  const MAX_LEVEL = 7;
+  const HIT_DURATION = 1.05;
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+  const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
+  const random = (a, b) => a + Math.random() * (b - a);
+  const digits = (value, length = 4) => String(value).padStart(length, "0");
+  const ink = (r, g, b, alpha) => `rgba(${r},${g},${b},${alpha})`;
+
+  function readBest() {
+    try {
+      const stored = Number(localStorage.getItem(BEST_KEY));
+      return Number.isSafeInteger(stored) && stored > 0 ? stored : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  let score = 0;
+  let best = readBest();
+  let level = 1;
+  let distance = 0;
+  let lane = 0;
+  let playerLane = 0;
+  let tilt = 0;
+  let started = false;
+  let demo = false;
+  let hitTime = 0;
+  let scoreTime = 0;
+  let noticeTime = 0;
+  let lastFrame = 0;
+  let audio = null;
+  let width, height, cx, cy, focal, topEdge, bottomEdge, sky, vignette, roadFill, hitFill;
+
+  // Each crossing uses a world distance. Display and collision share the same depth.
+  const crossings = [
+    { at: 6.7, gap: null },
+    { at: 10.7, gap: 0 },
+    { at: 15.1, gap: -1 },
+    { at: 19.6, gap: null },
+    { at: 24.1, gap: 0 },
+    { at: 28.6, gap: 1 },
+    { at: 33.1, gap: null },
+    { at: 37.6, gap: 0 }
+  ];
+  let lastGap = 0;
+  let crossingCount = crossings.length;
+  const ringDepths = [2.04, 2.91, 3.85, 5.13, 8.1, 13.45, 17.4, 22, 27.2, 32.2];
+
+  const stars = Array.from({ length: 144 }, (_, index) => {
+    const angle = random(0, TAU);
+    const radius = random(0.65, 1.55);
+    return {
+      x: Math.cos(angle) * RADIUS_X * radius,
+      y: Math.sin(angle) * RADIUS_Y * radius,
+      at: random(NEAR, FAR),
+      kind: index % 3,
+      length: random(0.16, 0.54)
+    };
+  });
+
+  function resize() {
+    width = main.clientWidth;
+    height = main.clientHeight;
+    cx = width / 2;
+    cy = height / 2;
+    focal = Math.min(height * 0.635, width * 0.86);
+    topEdge = hud.offsetHeight;
+    bottomEdge = height - controls.offsetHeight;
+    const dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(4_000_000 / (width * height)));
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+
+    sky = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(width, height) * 0.62);
+    sky.addColorStop(0, "#072840");
+    sky.addColorStop(0.19, "#07132a");
+    sky.addColorStop(0.6, "#040817");
+    sky.addColorStop(1, "#02040c");
+    vignette = ctx.createRadialGradient(cx, cy, Math.min(width, height) * 0.23, cx, cy, Math.hypot(cx, cy));
+    vignette.addColorStop(0, "rgba(1, 3, 10, 0)");
+    vignette.addColorStop(1, "rgba(1, 3, 10, .5)");
+    roadFill = ctx.createLinearGradient(0, cy, 0, height);
+    roadFill.addColorStop(0, "#060e20");
+    roadFill.addColorStop(0.6, "#0a1930");
+    roadFill.addColorStop(1, "#071021");
+    hitFill = ctx.createRadialGradient(cx, cy, height * 0.12, cx, cy, Math.hypot(cx, cy));
+    hitFill.addColorStop(0, "rgba(255, 50, 70, .05)");
+    hitFill.addColorStop(1, "rgba(255, 36, 60, .55)");
+  }
+
+  function updateHud() {
+    ui.score.textContent = digits(score);
+    ui.best.textContent = digits(best);
+    ui.level.textContent = digits(level, 2);
+  }
+
+  function showNotice(text, kind, seconds) {
+    ui.notice.textContent = text;
+    ui.notice.dataset.kind = kind;
+    ui.notice.style.opacity = 1;
+    ui.notice.hidden = false;
+    noticeTime = seconds;
+  }
+
+  function unlockAudio() {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) return;
+    try {
+      audio ??= new Audio();
+      if (audio.state === "suspended" || audio.state === "interrupted") audio.resume().catch(() => {});
+    } catch {
+      // The game remains playable when the browser cannot provide an audio context.
+    }
+  }
+
+  function tone(type, from, to, when, duration, volume) {
+    const oscillator = audio.createOscillator();
+    const envelope = audio.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(from, when);
+    oscillator.frequency.exponentialRampToValueAtTime(to, when + duration);
+    envelope.gain.setValueAtTime(0.0001, when);
+    envelope.gain.exponentialRampToValueAtTime(volume, when + 0.012);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, when + duration);
+    oscillator.connect(envelope).connect(audio.destination);
+    oscillator.onended = () => {
+      oscillator.disconnect();
+      envelope.disconnect();
+    };
+    oscillator.start(when);
+    oscillator.stop(when + duration);
+  }
+
+  function playSound(hit) {
+    if (audio?.state !== "running") return;
+    const time = audio.currentTime;
+    if (hit) {
+      tone("triangle", 153, 52, time, 0.25, 0.18);
+      tone("square", 74, 34, time, 0.12, 0.035);
+    } else {
+      tone("sine", 523.25, 523.25, time, 0.13, 0.13);
+      tone("sine", 783.99, 783.99, time + 0.063, 0.18, 0.13);
+    }
+  }
+
+  function start() {
+    unlockAudio();
+    if (started) return;
+    started = true;
+    ui.launch.hidden = true;
+  }
+
+  function steer(step) {
+    start();
+    lane = clamp(lane + step, -1, 1);
+  }
+
+  function toggleDemo() {
+    start();
+    demo = !demo;
+    ui.demo.setAttribute("aria-pressed", String(demo));
+    ui.demoLabel.textContent = demo ? "慢放 ×0.3" : "慢放演示";
+  }
+
+  function syncFullscreen() {
+    const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    ui.fullscreen.setAttribute("aria-pressed", String(active));
+    ui.fullscreenLabel.textContent = active ? "退出全屏" : "全屏";
+  }
+
+  async function toggleFullscreen() {
+    unlockAudio();
+    const root = document.documentElement;
+    const active = document.fullscreenElement || document.webkitFullscreenElement;
+    const action = active
+      ? document.exitFullscreen || document.webkitExitFullscreen
+      : root.requestFullscreen || root.webkitRequestFullscreen;
+    try {
+      if (!action) throw new Error("Fullscreen is unavailable");
+      await action.call(active ? document : root);
+    } catch {
+      showNotice("当前浏览器无法进入全屏", "message", 2.4);
+    }
+  }
+
+  function passCrossing(crossing, positionAtCrossing) {
+    const currentLane = clamp(Math.round(positionAtCrossing), -1, 1);
+    if (crossing.gap !== null && currentLane !== crossing.gap) {
+      hitTime = HIT_DURATION;
+      ui.level.classList.add("slowed");
+      showNotice("碰撞 · 减速", "hit", 0.85);
+      playSound(true);
+      return;
+    }
+    scoreTime = 0.32;
+    score += RING_POINTS;
+    const oldLevel = level;
+    level = Math.min(MAX_LEVEL, 1 + Math.floor(score / 50));
+    if (score > best) {
+      best = score;
+      try {
+        localStorage.setItem(BEST_KEY, String(best));
+      } catch {
+        // Keep the best score in memory if local file storage is blocked.
+      }
+    }
+    updateHud();
+    showNotice(level > oldLevel ? `+10 · 升至 ${digits(level, 2)} 档` : "+10", "score", 0.63);
+    playSound(false);
+  }
+
+  function extendCourse(baseSpeed) {
+    let lastAt = crossings.at(-1).at;
+    while (lastAt < distance + FAR) {
+      lastAt += 4.15 + baseSpeed * 0.075;
+      let gap = null;
+      if (crossingCount % 3 !== 0) {
+        const adjacent = [-1, 0, 1].filter(option => Math.abs(option - lastGap) === 1);
+        gap = adjacent[Math.floor(Math.random() * adjacent.length)];
+        lastGap = gap;
+      }
+      crossings.push({ at: lastAt, gap });
+      crossingCount++;
+    }
+  }
+
+  function update(dt) {
+    const baseSpeed = INITIAL_SPEED + (level - 1) * SPEED_PER_LEVEL;
+    const brake = 1 - 0.58 * (hitTime / HIT_DURATION);
+    const speed = baseSpeed * brake * (demo ? SLOW_MOTION : 1);
+
+    if (noticeTime > 0) {
+      noticeTime = Math.max(0, noticeTime - dt);
+      ui.notice.hidden = noticeTime === 0;
+      ui.notice.style.opacity = Math.min(1, noticeTime * 6);
+    }
+    if (!started) return 0;
+
+    const previousDistance = distance;
+    const previousLane = playerLane;
+    playerLane += (lane - playerLane) * (1 - Math.exp(-17 * dt));
+    tilt += ((lane - playerLane) * 0.24 - tilt) * (1 - Math.exp(-12 * dt));
+    distance += speed * dt;
+    hitTime = Math.max(0, hitTime - dt);
+    scoreTime = Math.max(0, scoreTime - dt);
+    if (!hitTime) ui.level.classList.remove("slowed");
+
+    for (const crossing of crossings) {
+      if (crossing.at - previousDistance > PLAYER_Z && crossing.at - distance <= PLAYER_Z) {
+        // Interpolate the craft position at the moment it enters the collision plane.
+        const stepFraction = (crossing.at - previousDistance - PLAYER_Z) / (distance - previousDistance);
+        passCrossing(crossing, previousLane + (playerLane - previousLane) * stepFraction);
+      }
+    }
+
+    extendCourse(baseSpeed);
+    while (crossings[0].at - distance < NEAR) crossings.shift();
+    return speed;
+  }
+
+  function path(points) {
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+    ctx.closePath();
+  }
+
+  function ground(x, z, lift = 0) {
+    const scale = focal / z;
+    return [cx + x * scale, cy + (FLOOR_Y - lift) * scale];
+  }
+
+  function line(x1, y1, x2, y2) {
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+  }
+
+  function drawWallGrid() {
+    const reach = Math.hypot(width, height);
+    ctx.beginPath();
+    for (let i = 0; i < 32; i++) {
+      const angle = i * TAU / 32;
+      const x = Math.cos(angle) * RADIUS_X * reach;
+      const y = Math.sin(angle) * RADIUS_Y * reach;
+      line(cx + x / 58, cy + y / 58, cx + x, cy + y);
+    }
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(42, 130, 245, .48)";
+    ctx.stroke();
+  }
+
+  function drawStars(speed) {
+    for (let kind = 0; kind < 3; kind++) {
+      ctx.beginPath();
+      for (const star of stars) {
+        if (star.kind !== kind) continue;
+        const z = ((star.at - distance - NEAR) % (FAR - NEAR) + (FAR - NEAR)) % (FAR - NEAR) + NEAR;
+        const head = focal / z;
+        const length = star.length * (1.45 + speed * (reduceMotion.matches ? 0.09 : 0.26));
+        const tail = focal / (z + length);
+        line(cx + star.x * tail, cy + star.y * tail, cx + star.x * head, cy + star.y * head);
+      }
+      ctx.lineWidth = 0.7 + kind * 0.45;
+      ctx.strokeStyle = ["#2c4a7d", "#4f81b7", "#b6e4fa"][kind];
+      ctx.globalAlpha = [0.43, 0.58, 0.8][kind];
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawRing(z, color, widthScale, brightness) {
+    const scale = focal / z;
+    const rw = RADIUS_X * scale;
+    const rh = RADIUS_Y * scale;
+    if (rw > width * 2 && rh > height * 2) return;
+    const weight = clamp(scale * 0.014 * widthScale, 0.7, 12);
+    const alpha = brightness * clamp((FAR + 4 - z) / 21, 0.13, 1);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rw, rh, 0, 0, TAU);
+    ctx.lineWidth = weight * 3.9;
+    ctx.strokeStyle = ink(...color, alpha * 0.11);
+    ctx.stroke();
+    ctx.lineWidth = weight * 1.9;
+    ctx.strokeStyle = ink(...color, alpha * 0.28);
+    ctx.stroke();
+    ctx.lineWidth = weight;
+    ctx.strokeStyle = ink(...color, alpha);
+    ctx.stroke();
+    ctx.lineWidth = weight * 0.27;
+    ctx.strokeStyle = ink(225, 248, 255, alpha * 0.62);
+    ctx.stroke();
+  }
+
+  function drawRings() {
+    const colors = [[31, 210, 252], [104, 181, 255], [116, 113, 255]];
+    const depthRange = FAR - NEAR;
+    for (let i = 0; i < ringDepths.length; i++) {
+      const offset = ringDepths[i] - distance - NEAR;
+      const z = ((offset % depthRange) + depthRange) % depthRange + NEAR;
+      drawRing(z, colors[i % colors.length], 1.35, 0.94);
+    }
+    for (let i = crossings.length - 1; i >= 0; i--) {
+      const crossing = crossings[i];
+      const z = crossing.at - distance;
+      if (z > FAR) continue;
+      const safe = crossing.gap === null;
+      drawRing(z, safe ? [72, 237, 253] : [255, 74, 91], safe ? 1.45 : 8.3, 1);
+    }
+  }
+
+  function drawRoad() {
+    path([ground(-ROAD_W, FAR), ground(ROAD_W, FAR), ground(ROAD_W, NEAR), ground(-ROAD_W, NEAR)]);
+    ctx.fillStyle = roadFill;
+    ctx.fill();
+
+    ctx.beginPath();
+    const shift = distance % 1.9;
+    for (let z = NEAR + 1.9 - shift; z <= FAR; z += 1.9) {
+      if (z < NEAR) continue;
+      line(...ground(-ROAD_W, z), ...ground(ROAD_W, z));
+    }
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(67, 153, 215, .27)";
+    ctx.stroke();
+
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const x = (i - 1.5) * LANE_W;
+      line(...ground(x, FAR), ...ground(x, NEAR));
+    }
+    const roadLight = clamp(focal * 0.006, 1.6, 4.4);
+    ctx.lineWidth = roadLight * 3;
+    ctx.strokeStyle = "rgba(13, 125, 235, .16)";
+    ctx.stroke();
+    ctx.lineWidth = roadLight;
+    ctx.strokeStyle = "#258dee";
+    ctx.stroke();
+    ctx.lineWidth = roadLight * 0.37;
+    ctx.strokeStyle = "#9beaff";
+    ctx.stroke();
+  }
+
+  function drawGate(crossing, z) {
+    const alpha = clamp((FAR + 4 - z) / 23, 0, 1);
+    const back = z + 0.92;
+    const safe = crossing.gap === null;
+    if (safe) {
+      path([ground(-ROAD_W, back), ground(ROAD_W, back), ground(ROAD_W, z), ground(-ROAD_W, z)]);
+      ctx.fillStyle = ink(35, 208, 255, alpha * 0.15);
+      ctx.fill();
+      ctx.strokeStyle = ink(114, 240, 255, alpha * 0.88);
+      ctx.lineWidth = clamp(focal / z * 0.016, 1, 5);
+      ctx.stroke();
+      return;
+    }
+
+    for (let i = -1; i <= 1; i++) {
+      const open = i === crossing.gap;
+      const left = (i - 0.5) * LANE_W;
+      const right = (i + 0.5) * LANE_W;
+      const rgb = open ? [91, 252, 238] : [255, 90, 105];
+      path([ground(left, back), ground(right, back), ground(right, z), ground(left, z)]);
+      ctx.fillStyle = ink(...rgb, alpha * (open ? 0.44 : 0.48));
+      ctx.fill();
+      ctx.strokeStyle = ink(...rgb, alpha);
+      ctx.lineWidth = clamp(focal / z * 0.022, 1, 5);
+      ctx.stroke();
+
+      ctx.beginPath();
+      const center = i * LANE_W;
+      if (open) {
+        ctx.moveTo(...ground(center - 0.2, z + 0.26));
+        ctx.lineTo(...ground(center, z + 0.7));
+        ctx.lineTo(...ground(center + 0.2, z + 0.26));
+      } else {
+        const lift = 0.32;
+        path([ground(left, z), ground(left, z, lift), ground(right, z, lift), ground(right, z)]);
+        ctx.fillStyle = ink(240, 43, 66, alpha * 0.7);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        line(...ground(center - 0.12, z, 0.08), ...ground(center + 0.12, z, 0.24));
+        line(...ground(center + 0.12, z, 0.08), ...ground(center - 0.12, z, 0.24));
+      }
+      ctx.strokeStyle = ink(247, 250, 255, alpha * 0.85);
+      ctx.stroke();
+    }
+  }
+
+  function drawCraft(speed) {
+    const [x, y] = ground(playerLane * LANE_W, PLAYER_Z);
+    const size = clamp(focal * 0.082, 19, 74);
+    const hit = hitTime > HIT_DURATION - 0.33;
+    const color = hit ? "#ff7080" : "#68faff";
+    ctx.save();
+    ctx.translate(x, y - size * 0.17);
+    ctx.rotate(tilt);
+    ctx.scale(size, size);
+    const wakeLength = 1.3 + speed * 0.13;
+    const wake = ctx.createLinearGradient(0, 0.2, 0, wakeLength);
+    wake.addColorStop(0, color);
+    wake.addColorStop(1, "rgba(60, 240, 255, 0)");
+    ctx.beginPath();
+    line(-0.25, 0.14, -0.46, wakeLength);
+    line(0.25, 0.14, 0.46, wakeLength);
+    ctx.strokeStyle = wake;
+    ctx.lineWidth = 0.045;
+    ctx.stroke();
+
+    ctx.lineJoin = "round";
+    ctx.shadowBlur = size * (scoreTime > 0 ? 0.63 : 0.35);
+    ctx.shadowColor = color;
+    path([[0, -0.83], [1.04, 0.39], [0.23, 0.13], [0, 0.53], [-0.23, 0.13], [-1.04, 0.39]]);
+    ctx.fillStyle = hit ? "#ab3855" : "#157faf";
+    ctx.fill();
+    ctx.lineWidth = 0.036;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    path([[0, -0.83], [0.29, 0.12], [0, 0.53], [-0.29, 0.12]]);
+    ctx.fillStyle = "#effeff";
+    ctx.fill();
+    path([[0, -0.46], [0.15, 0.09], [0, 0.28], [-0.15, 0.09]]);
+    ctx.fillStyle = hit ? "#ffb3ba" : "#67e7ff";
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function draw(speed) {
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, width, height);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, topEdge, width, bottomEdge - topEdge);
+    ctx.clip();
+    drawWallGrid();
+    drawStars(speed);
+    drawRings();
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, width, height);
+    drawRoad();
+    for (let i = crossings.length - 1; i >= 0; i--) {
+      const crossing = crossings[i];
+      const z = crossing.at - distance;
+      if (z <= FAR) drawGate(crossing, z);
+    }
+    drawCraft(speed);
+    if (hitTime > HIT_DURATION - 0.45) {
+      ctx.globalAlpha = (hitTime - HIT_DURATION + 0.45) / 0.45 * (reduceMotion.matches ? 0.3 : 0.85);
+      ctx.fillStyle = hitFill;
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.restore();
+  }
+
+  function frame(now) {
+    const dt = lastFrame ? Math.min((now - lastFrame) / 1000, 0.05) : 0;
+    lastFrame = now;
+    const speed = update(dt);
+    if (started) draw(speed);
+    requestAnimationFrame(frame);
+  }
+
+  byId("start").addEventListener("click", start);
+  byId("left").addEventListener("click", () => steer(-1));
+  byId("right").addEventListener("click", () => steer(1));
+  ui.demo.addEventListener("click", toggleDemo);
+  ui.fullscreen.addEventListener("click", toggleFullscreen);
+  document.addEventListener("fullscreenchange", syncFullscreen);
+  document.addEventListener("webkitfullscreenchange", syncFullscreen);
+
+  window.addEventListener("keydown", event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    switch (event.code) {
+      case "KeyA": case "ArrowLeft":
+        event.preventDefault();
+        if (!event.repeat) steer(-1);
+        break;
+      case "KeyD": case "ArrowRight":
+        event.preventDefault();
+        if (!event.repeat) steer(1);
+        break;
+      case "Space":
+        event.preventDefault();
+        if (!event.repeat) toggleDemo();
+        break;
+      case "KeyF":
+        event.preventDefault();
+        if (!event.repeat) toggleFullscreen();
+        break;
+      case "Enter":
+        if (!started && !(event.target instanceof HTMLButtonElement)) start();
+        break;
+    }
+  });
+
+  function resizeAndDraw() {
+    resize();
+    draw(0);
+  }
+
+  window.addEventListener("resize", resizeAndDraw);
+  const barObserver = new ResizeObserver(resizeAndDraw);
+  barObserver.observe(hud);
+  barObserver.observe(controls);
+  updateHud();
+  resizeAndDraw();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

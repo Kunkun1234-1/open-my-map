@@ -8,7 +8,9 @@
     "dev:client": "vite --host 0.0.0.0",
     "dev:server": "node --watch server/index.js",
     "build": "vite build",
+    "build:public-preview": "vite build --mode public-preview --outDir data/public-preview/site",
     "start": "node server/index.js",
+    "preview:public": "node server/public-preview.js",
     "check": "eslint src server",
     "test": "node --test --test-concurrency=1 server/*.test.js"
   },

@@ -10,6 +10,7 @@ import {
   PaintRoller,
   Palette,
   Route,
+  Settings2,
   Upload,
 } from 'lucide-react';
 import DirectionsLayerSummary from './DirectionsLayerSummary.jsx';
@@ -79,6 +80,7 @@ export default function LayerPanel({
   onReorderFeatures,
   onMoveFeature,
   onEditFeature,
+  onFeatureSettings,
   canEdit = true,
   peers = [],
   user,
@@ -690,7 +692,7 @@ export default function LayerPanel({
                             setLayerMenu(null);
                             setFeatureMenu((current) => (sameId(current, feature.id) ? null : feature.id));
                           }}
-                          aria-label={text(`移动 ${feature.name}`, `Move ${feature.name}`)}
+                          aria-label={text(`${feature.name} 的操作`, `Actions for ${feature.name}`)}
                           aria-expanded={sameId(featureMenu, feature.id)}
                           aria-haspopup="menu"
                         >
@@ -704,10 +706,18 @@ export default function LayerPanel({
                                 style={menuPosition}
                                 data-feature-order-root
                                 role="menu"
-                                aria-label={text('要素移动操作', 'Move feature actions')}
+                                aria-label={text('要素操作', 'Feature actions')}
                                 onClick={(event) => event.stopPropagation()}
                                 onKeyDown={menuKeyDown}
                               >
+                                {onFeatureSettings ? <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setFeatureMenu(null);
+                                    onFeatureSettings(feature, layer);
+                                  }}
+                                ><Settings2 size={15} />{text('要素设置', 'Feature settings')}</button> : null}
                                 <button
                                   type="button"
                                   role="menuitem"

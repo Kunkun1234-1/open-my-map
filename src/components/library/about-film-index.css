@@ -1,0 +1,88 @@
+.about-film-index {
+  --row-step: clamp(68px, min(12.8vw, 23svh), 224px);
+  --poster-width: min(39vw, 64svh, 720px);
+  height: calc(100svh + var(--intervals) * var(--row-step));
+  position: relative;
+  background: var(--paper);
+  color: var(--paper-ink);
+}
+.about-film-stage {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  isolation: isolate;
+  overflow: clip;
+  background: var(--paper);
+}
+.about-film-stage button { border: 0; padding: 0; background: transparent; color: inherit; }
+.about-film-poster {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: var(--poster-width);
+  aspect-ratio: 4 / 5;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  overflow: hidden;
+  background: var(--paper-raised);
+}
+.about-film-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.about-film-poster img.is-current { opacity: 1; }
+.about-poster-caption {
+  position: absolute;
+  inset: 6% 6% auto auto;
+  font: 500 clamp(15px, 1.65vw, 30px)/1.13 var(--paper-serif);
+  white-space: pre-line;
+  text-shadow: 0 1px 5px #302518b3;
+  color: white;
+}
+:lang(zh) .about-poster-caption { writing-mode: vertical-rl; letter-spacing: .09em; line-height: 1.32; }
+:lang(en) .about-poster-caption { font-style: italic; }
+.about-film-stage .about-index-line {
+  --stagger: 0%;
+  position: absolute;
+  z-index: 0;
+  top: calc(50% + (var(--row) - .5) * var(--row-step) - var(--list-offset, 0px));
+  left: 0;
+  width: 100%;
+  height: var(--row-step);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: max(0%, var(--stagger)) max(0%, calc(0% - var(--stagger)));
+  white-space: nowrap;
+  color: #c6c0b7;
+  font: 500 clamp(48px, min(8.25vw, 15svh), 154px)/.99 var(--paper-serif);
+  letter-spacing: -.055em;
+}
+/* Four Chinese glyphs need a wider measure to cross both edges of the print. */
+:lang(zh) .about-film-stage .about-index-line {
+  font-size: clamp(62px, min(11.6vw, 20.3svh), 202px); letter-spacing: .035em;
+}
+:lang(en) .about-film-stage .about-index-line {
+  font-family: system-ui, sans-serif; font-size: clamp(44px, min(8.6vw, 16svh), 156px);
+  text-transform: uppercase; font-weight: 450; letter-spacing: -.052em; word-spacing: .065em;
+}
+.about-index-name { position: relative; }
+.about-index-name small {
+  position: absolute; right: 100%; top: .65em; margin-inline-end: .85em;
+  font: 400 clamp(10px, 1.05vw, 16px)/1 var(--paper-mono);
+  letter-spacing: .04em; font-variant-numeric: tabular-nums;
+}
+.about-film-stage .about-index-line.is-current {
+  z-index: 2; color: var(--paper-ink);
+}
+.about-index-line .about-overprint {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  padding-inline: max(0%, var(--stagger)) max(0%, calc(0% - var(--stagger))); color: var(--overprint);
+  clip-path: inset(-12% calc((100% - var(--poster-width)) / 2));
+  pointer-events: none;
+}
+.about-film-stage .about-index-line:focus-visible { outline-offset: -4px; outline: 1px dashed var(--paper-muted); }
+@media (prefers-reduced-motion: no-preference) { .about-film-poster img { transition: opacity .22s ease; } }
+@media (max-width: 640px) {
+  .about-film-index { --row-step: clamp(70px, 22vw, 136px); --poster-width: min(68vw, 53svh); }
+  .about-film-poster { aspect-ratio: 2 / 3; }
+  :lang(zh) .about-film-stage .about-index-line { font-size: clamp(53px, 18.5vw, 110px); }
+  :lang(en) .about-film-stage .about-index-line { font-size: clamp(35px, 10.4vw, 65px); }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, MapPin, X } from 'lucide-react';
-import FeatureMediaGallery from './FeatureMediaGallery.jsx';
+import { ChevronDown, ChevronLeft, ChevronRight, FilePenLine, MapPin, X } from 'lucide-react';
+import { useI18n } from '../i18n/index.jsx';
+import FeatureDetailContent from './FeatureDetailContent.jsx';
 import './story-presentation.css';
 
 function ignoresStoryKeys(target) {
@@ -11,7 +12,8 @@ function ignoresStoryKeys(target) {
     || Boolean(target.closest('[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], [role="slider"], video, audio, a, button'));
 }
 
-export default function StoryPresentation({ records = [], selectedId, showDetails = false, onCloseDetails, onOpenDetails, onSelect, placement = 'overlay', text }) {
+export default function StoryPresentation({ records = [], selectedId, showDetails = false, onCloseDetails, onOpenDetails, onEditDetails, onSelect, placement = 'overlay', text }) {
+  const { lang } = useI18n();
   const reopenRef = useRef(null);
   const closeRef = useRef(null);
   const currentIndex = useMemo(() => {
@@ -62,9 +64,10 @@ export default function StoryPresentation({ records = [], selectedId, showDetail
         </div>
         <button ref={closeRef} type="button" onClick={() => { onCloseDetails?.(); requestAnimationFrame(() => reopenRef.current?.focus()); }} aria-label={rail ? text('关闭详情', 'Close details') : text('隐藏详情', 'Hide details')} title={rail ? text('关闭详情', 'Close details') : text('隐藏详情', 'Hide details')}><X size={18} /></button>
       </header>
-      {rail ? <FeatureMediaGallery attachments={feature.attachments} featureName={feature.name} /> : null}
-      {feature.description ? <p>{feature.description}</p> : null}
-      {!rail ? <FeatureMediaGallery attachments={feature.attachments} featureName={feature.name} compact /> : null}
+      {onEditDetails ? <div className="feature-card-edit-actions">
+        <button type="button" onClick={() => onEditDetails(feature)}><FilePenLine size={15} />{text('编辑详情', 'Edit details')}</button>
+      </div> : null}
+      <FeatureDetailContent feature={feature} lang={lang} compact={!rail} />
       {rail ? navigation : null}
     </article> : null}
 

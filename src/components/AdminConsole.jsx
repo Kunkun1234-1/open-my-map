@@ -5,6 +5,7 @@ import {
   Menu, Plus, RefreshCw, Search, UserPlus, Users, X,
 } from 'lucide-react';
 import { api } from '../api.js';
+import { adminApi } from '../admin-api.js';
 import { navigate } from '../App.jsx';
 import { goBack } from '../navigation.js';
 import { useAuth } from '../auth.jsx';
@@ -515,7 +516,7 @@ export default function AdminConsole() {
     setLoading(true);
     try {
       const [stats, projects, maps, layers, features, attachments, imports, users, audit] = await Promise.all([
-        api.admin.stats(), api.admin.projects(), api.admin.maps(), api.admin.layers(), api.admin.features(), api.admin.attachments(), api.admin.imports(), api.admin.users(), api.admin.audit(),
+        adminApi.stats(), adminApi.projects(), adminApi.maps(), adminApi.layers(), adminApi.features(), adminApi.attachments(), adminApi.imports(), adminApi.users(), adminApi.audit(),
       ]);
       setData({ stats, projects, maps, layers, features, attachments, imports, users, audit });
       setError('');
@@ -538,11 +539,11 @@ export default function AdminConsole() {
 
   const openProject = (projectId) => { setActive('projects'); setSelectedProjectId(projectId); setQuery(''); setSidebarOpen(false); };
   const selectUser = (userId) => { setActive('users'); setSelectedUserId(userId); setSidebarOpen(false); };
-  const createUser = async (form) => { try { await api.admin.createUser(form); setUserDialog(false); setToast('用户已创建'); await load(); } catch (requestError) { setToast(requestError.message); } };
-  const createProject = async (form) => { try { await api.admin.createProject(form); setProjectDialog(false); setToast('项目已创建'); await load(); } catch (requestError) { setToast(requestError.message); } };
-  const toggleUser = async (user) => { try { await api.admin.updateUser(user.id, { status: user.status === 'active' ? 'disabled' : 'active' }); setToast(user.status === 'active' ? '用户已停用' : '用户已启用'); await load(); } catch (requestError) { setToast(requestError.message); } };
+  const createUser = async (form) => { try { await adminApi.createUser(form); setUserDialog(false); setToast('用户已创建'); await load(); } catch (requestError) { setToast(requestError.message); } };
+  const createProject = async (form) => { try { await adminApi.createProject(form); setProjectDialog(false); setToast('项目已创建'); await load(); } catch (requestError) { setToast(requestError.message); } };
+  const toggleUser = async (user) => { try { await adminApi.updateUser(user.id, { status: user.status === 'active' ? 'disabled' : 'active' }); setToast(user.status === 'active' ? '用户已停用' : '用户已启用'); await load(); } catch (requestError) { setToast(requestError.message); } };
   const createMap = async (project) => { try { const map = await api.createMap({ name: '未命名地图', projectId: project.id, owner: project.owner_name || '地图管理员' }); navigate(`/maps/${map.id}`); } catch (requestError) { setToast(requestError.message); } };
-  const backup = async () => { try { await api.admin.backup(); setToast('完整备份已下载'); } catch (requestError) { setToast(requestError.message); } };
+  const backup = async () => { try { await adminApi.backup(); setToast('完整备份已下载'); } catch (requestError) { setToast(requestError.message); } };
 
   if (!authorized) return <AdminLogin error={loginError} onLogin={(key) => { window.sessionStorage.setItem('open-my-map-admin-key', key); setLoginError(''); setAdminKey(key); }} />;
 

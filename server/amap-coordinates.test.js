@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  amapServiceLanguage,
   gcj02ToWgs84,
   toDisplayLatLng,
   toDisplayLngLat,
   toStorageLngLat,
   wgs84ToGcj02,
 } from '../src/amap.js';
+
+test('AMap service language is limited to the supported Chinese and English values', () => {
+  assert.equal(amapServiceLanguage('en'), 'zh');
+  assert.equal(amapServiceLanguage('en', true), 'en');
+  assert.equal(amapServiceLanguage('zh'), 'zh');
+  assert.equal(amapServiceLanguage('zh-CN'), 'zh');
+  assert.equal(amapServiceLanguage(undefined), 'zh');
+});
 
 test('AMap display coordinates round-trip without moving stored WGS84 points', () => {
   const wgs84 = [121.48286819458009, 31.23217880603803];

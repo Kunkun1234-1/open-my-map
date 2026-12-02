@@ -7,6 +7,13 @@ import {
 
 const SESSION_TTL_DAYS = Number(process.env.SESSION_TTL_DAYS || 30);
 const MIN_PASSWORD_LENGTH = 6;
+const MAX_RESET_PASSWORD_LENGTH = 128;
+const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
+const RESET_RATE_WINDOW_MS = 15 * 60 * 1000;
+const RESET_EMAIL_LIMIT = 3;
+const RESET_IP_LIMIT = 10;
+const resetEmailAttempts = new Map();
+const resetIpAttempts = new Map();
 
 function readToken(req) {
   const header = req.get('authorization') || req.get('Authorization') || '';
@@ -99,6 +106,155 @@ function assertPassword(password) {
     throw err;
   }
   return value;
+}
+
+function assertResetPassword(password) {
+  if (typeof password !== 'string') {
+    const err = new Error('请输入新密码');
+    err.status = 400;
+    err.code = 'PASSWORD_INVALID';
+    throw err;
+  }
+  const value = assertPassword(password);
+  if (value.length > MAX_RESET_PASSWORD_LENGTH) {
+    const err = new Error(`密码不能超过 ${MAX_RESET_PASSWORD_LENGTH} 位`);
+    err.status = 400;
+    err.code = 'PASSWORD_TOO_LONG';
+    throw err;
+  }
+  return value;
+}
+
+function tokenHash(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+function rateLimitError() {
+  const err = new Error('请求过于频繁，请稍后再试');
+  err.status = 429;
+  err.code = 'PASSWORD_RESET_THROTTLED';
+  return err;
+}
+
+function takeRateLimit(bucket, key, limit, nowMs) {
+  if (!key) return;
+  const start = nowMs - RESET_RATE_WINDOW_MS;
+  if (!bucket.has(key) && bucket.size >= 10000) {
+    for (const [entryKey, stamps] of bucket) {
+      if (!stamps.some((stamp) => stamp > start)) bucket.delete(entryKey);
+    }
+    if (bucket.size >= 10000) throw rateLimitError();
+  }
+  const recent = (bucket.get(key) || []).filter((stamp) => stamp > start);
+  if (recent.length >= limit) throw rateLimitError();
+  recent.push(nowMs);
+  bucket.set(key, recent);
+}
+
+export async function requestPasswordReset(email, {
+  deliver,
+  nowMs = Date.now(),
+  ipAddress = '',
+  waitForDelivery = false,
+} = {}) {
+  if (typeof deliver !== 'function') {
+    const err = new Error('密码找回服务尚未配置');
+    err.status = 503;
+    err.code = 'PASSWORD_RESET_UNAVAILABLE';
+    throw err;
+  }
+  const rawEmail = typeof email === 'string' ? email.trim() : '';
+  const emailRateIdentity = rawEmail.slice(0, 254).toLowerCase();
+  const normalizedEmail = rawEmail.length <= 254
+    && /^[^\s<>,@]+@[^\s<>,@]+\.[^\s<>,@]+$/.test(rawEmail)
+    ? rawEmail.toLowerCase()
+    : '';
+  const emailKey = tokenHash(emailRateIdentity);
+  takeRateLimit(resetIpAttempts, tokenHash(String(ipAddress || 'unknown')), RESET_IP_LIMIT, nowMs);
+  takeRateLimit(resetEmailAttempts, emailKey, RESET_EMAIL_LIMIT, nowMs);
+
+  if (!normalizedEmail) return { ok: true };
+  const user = getUserByEmail(normalizedEmail);
+  if (!user || user.status === 'disabled') {
+    // Keep the HTTP response and computational shape independent of account existence.
+    tokenHash(crypto.randomBytes(32).toString('base64url'));
+    return { ok: true };
+  }
+
+  const token = crypto.randomBytes(32).toString('base64url');
+  const hash = tokenHash(token);
+  const createdAt = new Date(nowMs).toISOString();
+  const expiresAt = new Date(nowMs + RESET_TOKEN_TTL_MS).toISOString();
+  db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ? OR expires_at <= ?')
+    .run(user.id, createdAt);
+  db.prepare(`
+    INSERT INTO password_reset_tokens (token_hash, user_id, created_at, expires_at)
+    VALUES (?, ?, ?, ?)
+  `).run(hash, user.id, createdAt, expiresAt);
+  const delivery = Promise.resolve()
+    .then(() => deliver(user.email, token))
+    .then(() => audit('password-reset-request', 'user', user.id, '发送密码重置邮件'))
+    .catch(() => {
+      db.prepare('DELETE FROM password_reset_tokens WHERE token_hash = ?').run(hash);
+      audit('password-reset-delivery-failed', 'user', user.id, '密码重置邮件发送失败');
+    });
+  if (waitForDelivery) await delivery;
+  return { ok: true };
+}
+
+export function resetPasswordWithToken(token, password, { nowMs = Date.now() } = {}) {
+  if (typeof token !== 'string' || !token) {
+    const err = new Error('重置链接无效或已过期');
+    err.status = 400;
+    err.code = 'RESET_TOKEN_INVALID';
+    throw err;
+  }
+  const rawToken = token;
+  // Always validate the password before opening the write transaction.
+  const nextPassword = assertResetPassword(password);
+  const changedAt = new Date(nowMs).toISOString();
+  let userId;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const row = rawToken ? db.prepare(`
+      SELECT prt.user_id
+      FROM password_reset_tokens prt
+      JOIN users u ON u.id = prt.user_id
+      WHERE prt.token_hash = ?
+        AND prt.used_at IS NULL
+        AND prt.expires_at > ?
+        AND u.status = 'active'
+    `).get(tokenHash(rawToken), changedAt) : null;
+    if (!row) {
+      const err = new Error('重置链接无效或已过期');
+      err.status = 400;
+      err.code = 'RESET_TOKEN_INVALID';
+      throw err;
+    }
+    userId = row.user_id;
+    const consumed = db.prepare(`
+      UPDATE password_reset_tokens
+      SET used_at = ?
+      WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
+    `).run(changedAt, tokenHash(rawToken), changedAt);
+    if (Number(consumed.changes) !== 1) {
+      const err = new Error('重置链接无效或已过期');
+      err.status = 400;
+      err.code = 'RESET_TOKEN_INVALID';
+      throw err;
+    }
+    db.prepare('UPDATE users SET password_hash = ?, last_seen = ? WHERE id = ?')
+      .run(hashPassword(nextPassword), changedAt, userId);
+    db.prepare('UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL')
+      .run(changedAt, userId);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+    audit('password-reset', 'user', userId, '通过邮件重置登录密码并撤销全部会话');
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return { ok: true, userId };
 }
 
 // 普通用户注册：固定为 editor，不可自助成为数据管理员。
@@ -242,6 +398,8 @@ export function changePassword(userId, { currentPassword, newPassword }) {
   }
   db.prepare('UPDATE users SET password_hash = ?, last_seen = ? WHERE id = ?')
     .run(hashPassword(next), now(), userId);
+  db.prepare('UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL')
+    .run(now(), userId);
   audit('update', 'user', userId, '修改登录密码');
   return { ok: true };
 }

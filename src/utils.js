@@ -1,36 +1,9 @@
 import Papa from 'papaparse';
 import { kml, gpx } from '@tmcw/togeojson';
-import { AMAP_CONFIGURED } from './amap.js';
+import { normalizeBaseMapKey } from '../shared/base-map.js';
 import { layerCsv, layerCustomGeoJsonProperties } from './table-data.js';
 
 export const AMAP_PROVIDER = '高德地图';
-
-export const BASE_MAPS = {
-  standard: {
-    name: '高德·标准',
-    englishName: 'AMap Standard',
-    provider: AMAP_PROVIDER,
-    description: '高德官方标准矢量底图',
-    mapStyle: 'amap://styles/normal',
-    layerType: 'default',
-  },
-  satellite: {
-    name: '高德·卫星',
-    englishName: 'AMap Satellite',
-    provider: AMAP_PROVIDER,
-    description: '高德官方卫星影像与路网注记',
-    mapStyle: 'amap://styles/normal',
-    layerType: 'satellite',
-  },
-  terrain: {
-    name: '高德·浅色',
-    englishName: 'AMap Light',
-    provider: AMAP_PROVIDER,
-    description: '高德官方月光银浅色矢量底图',
-    mapStyle: 'amap://styles/light',
-    layerType: 'default',
-  },
-};
 
 const BASE_MAP_PREVIEWS = {
   standard: {
@@ -45,29 +18,26 @@ const BASE_MAP_PREVIEWS = {
     backgroundColor: '#edf0ed',
     backgroundImage: 'linear-gradient(32deg, transparent 40%, #fff 41% 48%, #cbd3d1 49% 50%, transparent 51%), linear-gradient(145deg, transparent 36%, #d3e4ea 37% 44%, transparent 45%), radial-gradient(ellipse at 75% 30%, #dfe8dc 0 22%, transparent 23%)',
   },
+  dark: { backgroundColor: '#1a1a1a', '--basemap-road': '#696768', '--basemap-water': '#282828' },
+  fresh: { backgroundColor: '#d0dcae', '--basemap-road': '#fffdf0', '--basemap-water': '#e5e9a0' },
+  grey: { backgroundColor: '#222d37', '--basemap-road': '#56636e', '--basemap-water': '#060d16' },
+  graffiti: { backgroundColor: '#9a7ecf', '--basemap-road': '#4c1f0e', '--basemap-water': '#00c5c6' },
+  blue: { backgroundColor: '#002a3e', '--basemap-road': '#12817f', '--basemap-water': '#005e61' },
+  wine: { backgroundColor: '#aa7239', '--basemap-road': '#302737', '--basemap-water': '#b12644' },
 };
 
-export function normalizeBaseMapKey(baseMapKey) {
-  return Object.hasOwn(BASE_MAPS, baseMapKey) ? baseMapKey : 'standard';
-}
-
-export function getBaseMapConfig(baseMapKey) {
-  return BASE_MAPS[normalizeBaseMapKey(baseMapKey)];
-}
-
 export function baseMapPreviewStyle(baseMapKey) {
-  if (!AMAP_CONFIGURED) return { backgroundImage: 'none' };
   return BASE_MAP_PREVIEWS[normalizeBaseMapKey(baseMapKey)];
 }
 
 const colorCycle = ['#1a73e8', '#00897b', '#8e24aa', '#e85d4a', '#f9ab00', '#5f6368'];
 
-function normalizeFeature(feature, index) {
+function normalizeFeature(feature, index, lang) {
   const geometry = feature.geometry;
   if (!geometry || !['Point', 'LineString', 'Polygon'].includes(geometry.type)) return null;
   const properties = feature.properties || {};
   return {
-    name: String(properties.name || properties.Name || properties.title || properties.Title || `导入要素 ${index + 1}`),
+    name: String(properties.name || properties.Name || properties.title || properties.Title || `${lang === 'en' ? 'Imported feature' : '导入要素'} ${index + 1}`),
     description: String(properties.description || properties.Description || ''),
     geometry,
     style: {
@@ -79,7 +49,7 @@ function normalizeFeature(feature, index) {
   };
 }
 
-export async function parseImportFile(file) {
+export async function parseImportFile(file, lang = 'zh') {
   const text = await file.text();
   const extension = file.name.split('.').pop()?.toLowerCase();
   let geojson;
@@ -95,7 +65,7 @@ export async function parseImportFile(file) {
         geometry: { type: 'Point', coordinates: [lng, lat] },
         properties: {
           ...row,
-          name: row.name || row.title || row.名称 || `导入地点 ${index + 1}`,
+          name: row.name || row.title || row.名称 || `${lang === 'en' ? 'Imported place' : '导入地点'} ${index + 1}`,
           description: row.description || row.说明 || row.地址 || '',
         },
       };
@@ -108,7 +78,7 @@ export async function parseImportFile(file) {
     geojson = JSON.parse(text);
   }
   const rawFeatures = geojson.type === 'FeatureCollection' ? geojson.features : geojson.type === 'Feature' ? [geojson] : [];
-  return rawFeatures.map(normalizeFeature).filter(Boolean);
+  return rawFeatures.map((feature, index) => normalizeFeature(feature, index, lang)).filter(Boolean);
 }
 
 export function mapToGeoJson(map) {
@@ -164,9 +134,9 @@ export function exportKml(map) {
   downloadFile(`${map.name}.kml`, kmlText, 'application/vnd.google-earth.kml+xml');
 }
 
-export function formatDate(value) {
+export function formatDate(value, lang = 'zh') {
   if (!value) return '—';
-  return new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
+  return new Intl.DateTimeFormat(lang === 'en' ? 'en-US' : 'zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 }
 
 export function distanceMeters(points) {

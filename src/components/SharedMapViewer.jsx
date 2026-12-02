@@ -18,6 +18,7 @@ function RecordCard({ feature, layer, selected, onSelect, sequence, draggable, t
   const [failedMedia, setFailedMedia] = useState(null);
   const media = feature.attachments?.find((item) => item.kind === 'image') || feature.attachments?.[0];
   const showMedia = media && failedMedia !== media.id;
+  const excerpt = feature.description?.trim();
   const type = feature.type === 'Point' ? 'place' : feature.type === 'Polygon' ? 'area' : 'route';
   const Icon = type === 'place' ? MapPin : type === 'area' ? Pentagon : Route;
   const symbol = recordSymbolStyle(feature, layer);
@@ -36,7 +37,7 @@ function RecordCard({ feature, layer, selected, onSelect, sequence, draggable, t
     </span>
     <span className="shared-record-caption">
       <strong title={feature.name}>{feature.name}</strong>
-      <span className="shared-record-excerpt">{feature.description || text('暂无简介', 'No description yet')}</span>
+      <span className="shared-record-excerpt">{excerpt || text('暂无简介', 'No description yet')}</span>
       <small>{layer.name}</small>
     </span>
     {draggable ? <span className="shared-record-grip" data-story-handle draggable={false} title={text('拖动排序', 'Drag to reorder')}><GripVertical size={16} aria-hidden="true" /></span> : null}
@@ -49,8 +50,7 @@ export default function SharedMapViewer({ mapData, onExit, onSaveStoryOrder }) {
   const [panelOpen, setPanelOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [mapReady, setMapReady] = useState(false);
-  const [baseMapOverride, setBaseMap] = useState(null);
-  const baseMap = baseMapOverride ?? 'terrain';
+  const [basemapOverrides, setBasemapOverrides] = useState(null);
   const [basePickerOpen, setBasePickerOpen] = useState(false);
   const [layerVisibility, setLayerVisibility] = useState({});
   const [notice, setNotice] = useState('');
@@ -62,13 +62,13 @@ export default function SharedMapViewer({ mapData, onExit, onSaveStoryOrder }) {
   const mapRef = useRef(null);
   const initialFocusDoneRef = useRef(false);
   const searchButtonRef = useRef(null);
-  const story = useStoryOrder({ mapData, onSaveOrder: onSaveStoryOrder, localOnly: !onExit });
+  const story = useStoryOrder({ lang, mapData, onSaveOrder: onSaveStoryOrder, localOnly: !onExit });
   const canDrag = (!onExit || Boolean(onSaveStoryOrder)) && !story.saving && !story.needsRefresh;
   const layers = useMemo(() => sharedMapLayers(mapData.layers, '', layerVisibility), [mapData.layers, layerVisibility]);
   const layerChoices = onExit ? mapData.layers : mapData.layers.filter((layer) => layer.visible);
   const layerLabel = text('图层', 'Layers');
   const hasLayerRecords = layerChoices.some((layer) => layer.features.length > 0);
-  const renderedMapData = useMemo(() => ({ ...mapData, base_map: baseMap, layers: sharedPresentationLayers(layers) }), [mapData, baseMap, layers]);
+  const renderedMapData = useMemo(() => ({ ...mapData, ...basemapOverrides, layers: sharedPresentationLayers(layers) }), [mapData, basemapOverrides, layers]);
   const records = useMemo(() => orderStoryRecords(layers.flatMap((layer) => layer.visible
     ? layer.features.map((feature) => ({ feature, layer })) : []), story.order), [layers, story.order]);
   const [selectedId, setSelectedId] = useState(() => records[0]?.feature.id ?? null);
@@ -300,7 +300,7 @@ export default function SharedMapViewer({ mapData, onExit, onSaveStoryOrder }) {
     </aside>
 
     <div className={`shared-map-stage${searchOpen ? ' search-active' : ''}${basePickerOpen ? ' basemap-active' : ''}`}>
-      <AmapMap className="shared-map-canvas" mapData={renderedMapData} quietBasemap onReady={(controller) => { mapRef.current = controller; setMapReady(true); }} onFeatureSelect={(feature) => selectRecord(feature, true)} onMapClick={() => { setDetailId(null); setSelectedId(null); setSearchOpen(false); setBasePickerOpen(false); }} selectedFeatureId={selected?.feature.id || null} />
+      <AmapMap className="shared-map-canvas" mapData={renderedMapData} basemapHotspots={false} onReady={(controller) => { mapRef.current = controller; setMapReady(true); }} onFeatureSelect={(feature) => selectRecord(feature, true)} onMapClick={() => { setDetailId(null); setSelectedId(null); setSearchOpen(false); setBasePickerOpen(false); }} selectedFeatureId={selected?.feature.id || null} />
       <button type="button" className="shared-panel-toggle" onClick={() => setPanelOpen((value) => !value)} aria-label={text(panelOpen ? '收起列表' : '展开列表', panelOpen ? 'Hide places' : 'Show places')} title={text(panelOpen ? '收起列表' : '展开列表', panelOpen ? 'Hide places' : 'Show places')} aria-expanded={panelOpen} aria-controls="shared-record-panel">{panelOpen ? <ChevronLeft size={20} /> : <ChevronRight size={20} />}</button>
       <div className="shared-map-actions">
         <div className={`preview-search-control${searchOpen ? ' is-open' : ''}`}>
@@ -309,7 +309,9 @@ export default function SharedMapViewer({ mapData, onExit, onSaveStoryOrder }) {
         </div>
         <button onClick={fitRecords} aria-label={text('显示所有记录', 'Fit records')} title={text('显示所有记录', 'Fit records')}><Earth size={18} strokeWidth={1.7} aria-hidden="true" /></button>
       </div>
-      <BaseMapPicker value={baseMap} open={basePickerOpen} onToggle={() => { setBasePickerOpen((value) => !value); setSearchOpen(false); }} onChange={(key) => { setBaseMap(key); setBasePickerOpen(false); }} lang={lang} />
+      <BaseMapPicker value={renderedMapData.base_map} features={renderedMapData.base_map_features} open={basePickerOpen} onToggle={() => { setBasePickerOpen((value) => !value); setSearchOpen(false); }} onChange={(changes) => {
+        setBasemapOverrides((current) => ({ ...current, ...changes }));
+      }} lang={lang} />
       <div className="shared-right-rail">
         {selected ? <StoryPresentation placement="rail" records={records} selectedId={selectedId} showDetails={detailId === selectedId} onCloseDetails={() => { setDetailId(null); setSelectedId(null); }} onOpenDetails={() => setDetailId(selectedId)} onSelect={(feature) => selectRecord(feature, detailId !== null)} text={text} /> : null}
       </div>

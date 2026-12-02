@@ -76,6 +76,15 @@
   color: var(--paper-ink);
   font-size: 12px;
 }
+.search-place-card.search-place-popup {
+  box-sizing: border-box;
+  width: 292px;
+  padding: 14px 16px 12px;
+  overflow-wrap: anywhere;
+}
+.search-place-popup h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.search-place-summary { margin: 5px 0 0; color: var(--paper-muted); font-size: 13px; line-height: 1.55; }
+.search-place-popup .search-place-actions { justify-content: flex-end; padding: 10px 0 0; }
 .search-place-header {
   display: flex;
   align-items: flex-start;

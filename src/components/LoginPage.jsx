@@ -6,6 +6,8 @@ import { navigate } from '../App.jsx';
 import { canGoBack, goBack } from '../navigation.js';
 import { LanguageSwitch, useI18n } from '../i18n/index.jsx';
 
+const PUBLIC_PREVIEW = import.meta.env.MODE === 'public-preview';
+
 export default function LoginPage() {
   const { loginWith, loading: authLoading } = useAuth();
   const { t } = useI18n();
@@ -101,11 +103,12 @@ export default function LoginPage() {
                 <input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder={t('login.confirmPasswordPlaceholder')} required minLength={6} autoComplete="new-password" />
               </label>
             ) : null}
+            {!isRegister && <a className="login-forgot-link" href="/forgot-password">{t('recovery.forgot')}</a>}
             <button type="submit" className="admin-primary-button" disabled={busy}>
               {isRegister ? <UserPlus size={16} /> : <Mail size={16} />}
               {busy ? t('common.loading') : (isRegister ? t('login.submitRegister') : t('login.submitLogin'))}
             </button>
-            {!isRegister ? (
+            {!PUBLIC_PREVIEW && !isRegister ? (
               <p className="login-dev-hint">admin@openmymap.local / admin123</p>
             ) : null}
           </form>

@@ -1,3 +1,4 @@
+import BrandLogo from './BrandLogo.jsx';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff, KeyRound, LogOut, Monitor, RefreshCw, Shield, Upload, User as UserIcon } from 'lucide-react';
 import { api, getSessionId } from '../api.js';
@@ -201,8 +202,8 @@ export default function ProfilePage() {
       <div className="profile-workspace">
         <header className="profile-topbar">
           <button type="button" onClick={() => goBack()}><ArrowLeft size={15} />{t('common.back')}</button>
-          <a className="profile-brand" href="/" aria-label={lang === 'zh' ? '地图说首页' : 'Map Talk home'} onClick={(event) => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); navigate('/'); } }}>
-            <img src={`/images/map-talk-logo-${lang === 'en' ? 'en' : 'zh'}.svg`} alt={lang === 'zh' ? '地图说' : 'Map Talk'} width="1706" height="481" />
+          <a className="profile-brand" href="/" aria-label={lang === 'zh' ? '地图说首页' : 'Map Story home'} onClick={(event) => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); navigate('/'); } }}>
+            <BrandLogo lang={lang} alt={lang === 'en' ? 'Map Story' : '地图说'} />
           </a>
           <LanguageSwitch className="profile-language-switch" />
         </header>

@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useI18n } from '../../i18n/index.jsx';
 import { getAMapPlace, reverseGeocodeAMap, searchAMapPlaces, suggestAMapPlaces } from '../../amap.js';
 
 // Search coordinates are stored in WGS84; the AMap adapter handles display conversion.
 export default function usePlaceSearch({ getBounds, onLocate, toast } = {}) {
+  const { lang, t } = useI18n();
+  const previousLang = useRef(lang);
   const [query, setQueryState] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [suggestionsOpen, setSuggestionsOpenState] = useState(false);
@@ -68,7 +71,7 @@ export default function usePlaceSearch({ getBounds, onLocate, toast } = {}) {
     if (!term) return [];
     const bounds = settings.bounds || (settings.withinBounds ? optionsRef.current.getBounds?.() : null);
     if (settings.withinBounds && !bounds) {
-      setError('当前地图范围不可用，请稍后再试。');
+      setError(t('placeSearch.boundsError'));
       return [];
     }
     const nextPage = settings.page || 1;
@@ -82,28 +85,27 @@ export default function usePlaceSearch({ getBounds, onLocate, toast } = {}) {
     setLoading(true);
     setSearchHereNeeded(false);
     setQueryState(term);
+    contextRef.current = { query: term, bounds, page: nextPage, languageCode: lang };
     try {
-      const response = await searchAMapPlaces(term, { page: nextPage, ...(bounds ? { bounds } : {}) });
+      const response = await searchAMapPlaces(term, { page: nextPage, languageCode: lang, ...(bounds ? { bounds } : {}) });
       if (requestId !== requestRef.current.search) return [];
-      contextRef.current = { query: term, bounds };
       setResults(response.places);
       setTotal(response.total);
       setPage(response.page);
       return response.places;
     } catch (searchError) {
       if (requestId !== requestRef.current.search) return [];
-      contextRef.current = { query: term, bounds };
       setResults([]);
       setTotal(0);
       setPage(nextPage);
-      setError(searchError.message || '地图搜索暂不可用。');
+      setError(lang === 'en' ? t('placeSearch.searchError') : searchError.message || t('placeSearch.searchError'));
       return [];
     } finally {
       if (requestId === requestRef.current.search) setLoading(false);
     }
-  }, [query, setSuggestionsOpen]);
+  }, [lang, t, query, setSuggestionsOpen]);
 
-  const openDetail = useCallback(async (place) => {
+  const openDetail = useCallback(async (place, locate = true) => {
     if (!place) return null;
     const requestId = ++requestRef.current.details;
     requestRef.current.search += 1;
@@ -112,7 +114,7 @@ export default function usePlaceSearch({ getBounds, onLocate, toast } = {}) {
     setSelectedPlace(place);
     setMode('detail');
     setError('');
-    if (place.position) optionsRef.current.onLocate?.(place);
+    if (locate && place.position) optionsRef.current.onLocate?.(place);
     const poiId = place.poiId || (place.id?.startsWith('amap-') ? place.id.slice(5) : place.source === 'AMap' ? place.id : null);
     if (!poiId) {
       setDetailLoading(false);
@@ -120,19 +122,19 @@ export default function usePlaceSearch({ getBounds, onLocate, toast } = {}) {
     }
     setDetailLoading(true);
     try {
-      const details = await getAMapPlace(poiId);
+      const details = await getAMapPlace(poiId, { languageCode: lang });
       if (requestId !== requestRef.current.details) return null;
       const enriched = { ...place, ...details, index: place.index || details.index };
       setSelectedPlace(enriched);
-      if (!place.position && enriched.position) optionsRef.current.onLocate?.(enriched);
+      if (locate && !place.position && enriched.position) optionsRef.current.onLocate?.(enriched);
       return enriched;
     } catch (detailError) {
-      if (requestId === requestRef.current.details) setError(detailError.message || '地点详情暂不可用，已保留基础信息。');
+      if (requestId === requestRef.current.details) setError(lang === 'en' ? t('placeSearch.detailError') : detailError.message || t('placeSearch.detailError'));
       return place;
     } finally {
       if (requestId === requestRef.current.details) setDetailLoading(false);
     }
-  }, [setSuggestionsOpen]);
+  }, [lang, t, setSuggestionsOpen]);
 
   const chooseSuggestion = useCallback(async (place) => {
     setQueryState(place.name);
@@ -172,8 +174,12 @@ export default function usePlaceSearch({ getBounds, onLocate, toast } = {}) {
     setSelectedPlace(null);
     setDetailLoading(false);
     setError('');
+    if (contextRef.current?.languageCode && contextRef.current.languageCode !== lang) {
+      onSearch(contextRef.current);
+      return;
+    }
     setMode(results.length || contextRef.current ? 'results' : null);
-  }, [results.length]);
+  }, [lang, onSearch, results.length]);
 
   const clear = useCallback(() => {
     requestRef.current.search += 1;
@@ -214,29 +220,44 @@ export default function usePlaceSearch({ getBounds, onLocate, toast } = {}) {
     return Promise.resolve([]);
   }, [loading, onSearch, page]);
 
-  const reverseGeocodeDetail = useCallback(async (position) => {
+  const reverseGeocodeDetail = useCallback(async (position, locate = true) => {
     const requestId = ++requestRef.current.details;
     requestRef.current.search += 1;
     setLoading(false);
     setSuggestionsOpen(false);
-    const preliminary = { id: `coordinate-${position.join('-')}`, name: '选定的位置', position, coordinateSystem: 'WGS84', photos: [] };
+    const preliminary = { id: `coordinate-${position.join('-')}`, name: t('editor.selectedPlace'), position, coordinateSystem: 'WGS84', photos: [] };
     setSelectedPlace(preliminary);
     setMode('detail');
     setDetailLoading(true);
     setError('');
-    optionsRef.current.onLocate?.(preliminary);
+    if (locate) optionsRef.current.onLocate?.(preliminary);
     try {
-      const place = await reverseGeocodeAMap(position);
+      const place = await reverseGeocodeAMap(position, { languageCode: lang });
       if (requestId !== requestRef.current.details) return null;
       setSelectedPlace(place);
       return place;
     } catch (detailError) {
-      if (requestId === requestRef.current.details) setError(detailError.message || '地址解析暂不可用。');
+      if (requestId === requestRef.current.details) setError(lang === 'en' ? t('placeSearch.addressError') : detailError.message || t('placeSearch.addressError'));
       return preliminary;
     } finally {
       if (requestId === requestRef.current.details) setDetailLoading(false);
     }
-  }, [setSuggestionsOpen]);
+  }, [lang, t, setSuggestionsOpen]);
+
+  const refreshLanguage = useEffectEvent(() => {
+    if (mode === 'detail' && selectedPlace) {
+      if (selectedPlace.id?.startsWith('coordinate-')) reverseGeocodeDetail(selectedPlace.position, false);
+      else openDetail(selectedPlace, false);
+    } else if (mode === 'results' && contextRef.current && query === contextRef.current.query) {
+      onSearch(contextRef.current);
+    }
+  });
+  useEffect(() => {
+    if (lang !== previousLang.current) {
+      previousLang.current = lang;
+      refreshLanguage();
+    }
+  }, [lang]);
 
   return {
     query, setQuery, suggestions, suggestionsOpen, setSuggestionsOpen,

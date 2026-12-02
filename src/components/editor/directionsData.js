@@ -22,11 +22,13 @@ function storedGeometry(routeData, feature) {
 }
 
 /** Restore stored WGS84 route data without requiring a new online request. */
-export function restoreSavedDirections(routeData, feature) {
+export function restoreSavedDirections(routeData, feature, lang = 'zh') {
   if (!routeData || !ROUTE_MODES.includes(routeData.mode) || !Array.isArray(routeData.stops)
     || routeData.stops.length < 2 || routeData.stops.length > MAX_ROUTE_STOPS
     || routeData.stops.some((stop) => !validRoutePosition(stop?.position))) {
-    throw new Error('该路线缺少有效起终点信息，请重新规划。');
+    throw new Error(lang === 'en'
+      ? 'This route is missing valid origin or destination data. Plan it again.'
+      : '该路线缺少有效起终点信息，请重新规划。');
   }
   const stops = routeData.stops.map((stop) => ({
     text: String(stop.text || stop.name || ''), address: String(stop.address || ''), position: stop.position.slice(0, 2).map(Number),

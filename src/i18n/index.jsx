@@ -1,16 +1,11 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
+import { I18nContext } from './context.js';
 import { en } from './en.js';
 import { zh } from './zh.js';
 import { dashboardEn, dashboardZh } from './dashboard.js';
 
 const STORAGE_KEY = 'open-my-map-lang';
 const catalogs = { zh: { ...zh, dashboard: dashboardZh }, en: { ...en, dashboard: dashboardEn } };
-
-const I18nContext = createContext({
-  lang: 'zh',
-  setLang: () => {},
-  t: (key) => key,
-});
 
 function readStoredLang() {
   try {

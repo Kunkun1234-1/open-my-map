@@ -104,6 +104,24 @@ test('no-data or missing road geometry rejects without manufacturing a straight 
   }
 });
 
+test('route service errors follow the interface language without passing unsupported SDK language options', async () => {
+  let constructorOptions;
+  const AMap = { Driving: class {
+    constructor(options) { constructorOptions = options; }
+    search(start, end, callback) { callback('no_data', {}); }
+    clear() {}
+  } };
+  await assert.rejects(
+    routeAMapAlternatives([origin, destination], 'driving', { load: async () => AMap, languageCode: 'en' }),
+    /No route was found/,
+  );
+  assert.deepEqual(constructorOptions, { hideMarkers: true, extensions: 'all' });
+  await assert.rejects(
+    routeAMapAlternatives([origin], 'driving', { load: async () => AMap, languageCode: 'en' }),
+    /Set a valid origin and destination/,
+  );
+});
+
 test('failed waypoint leg rejects the whole walking plan', async () => {
   let calls = 0;
   const AMap = { Walking: class {

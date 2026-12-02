@@ -1,6 +1,11 @@
 export const AMAP_KEY = String(import.meta.env?.VITE_AMAP_KEY || '').trim();
-export const AMAP_SECURITY_JS_CODE = String(import.meta.env?.VITE_AMAP_SECURITY_JS_CODE || '').trim();
+const PUBLIC_PREVIEW = import.meta.env?.MODE === 'public-preview';
+export const AMAP_SECURITY_JS_CODE = PUBLIC_PREVIEW
+  ? ''
+  : String(import.meta.env?.VITE_AMAP_SECURITY_JS_CODE || '').trim();
 export const AMAP_CONFIGURED = Boolean(AMAP_KEY);
+export const AMAP_MULTILINGUAL = String(import.meta.env?.VITE_AMAP_MULTILINGUAL || '').trim().toLowerCase() === 'true';
+export const AMAP_MULTILINGUAL_POI = String(import.meta.env?.VITE_AMAP_MULTILINGUAL_POI || '').trim().toLowerCase() === 'true';
 
 let loaderPromise;
 
@@ -10,7 +15,12 @@ export function loadAMap() {
   }
 
   if (!loaderPromise) {
-    if (AMAP_SECURITY_JS_CODE) {
+    if (PUBLIC_PREVIEW) {
+      window._AMapSecurityConfig = {
+        ...(window._AMapSecurityConfig || {}),
+        serviceHost: `${window.location.origin}/_AMapService`,
+      };
+    } else if (AMAP_SECURITY_JS_CODE) {
       window._AMapSecurityConfig = {
         ...(window._AMapSecurityConfig || {}),
         securityJsCode: AMAP_SECURITY_JS_CODE,
@@ -133,6 +143,10 @@ function serviceText(value) {
   return typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
 }
 
+export function amapServiceLanguage(value, multilingual = AMAP_MULTILINGUAL_POI) {
+  return value === 'en' && multilingual ? 'en' : 'zh';
+}
+
 function webLink(value) {
   const url = serviceText(value);
   if (!url) return '';
@@ -152,7 +166,7 @@ function poiResult(poi, index = 0) {
     id: `amap-${poiId || `${poi.name}-${index}`}`,
     poiId: poiId || null,
     name: serviceText(poi.name),
-    address: [poi.pname, poi.cityname, poi.adname, poi.address].map(serviceText).filter(Boolean).join(' '),
+    address: Array.from(new Set([poi.pname, poi.cityname, poi.adname, poi.address].map(serviceText).filter(Boolean))).join(' '),
     position: storagePosition(poi.location),
     type: category,
     category,
@@ -213,7 +227,11 @@ export async function searchAMapPlaces(query, options) {
   if (!String(query).trim()) return structured ? { places: [], total: 0, page, pageSize } : [];
   const AMap = await mapService('PlaceSearch');
   const service = new AMap.PlaceSearch({
-    pageSize, pageIndex: page, extensions: 'all', ...(settings.city ? { city: settings.city } : {}),
+    pageSize,
+    pageIndex: page,
+    extensions: 'all',
+    ...(amapServiceLanguage(settings.languageCode) === 'en' ? { languageCode: 'en' } : {}),
+    ...(settings.city ? { city: settings.city } : {}),
   });
   const result = await serviceRequest((callback) => {
     if (settings.bounds) service.searchInBounds(query, searchBounds(AMap, settings.bounds), callback);
@@ -225,23 +243,29 @@ export async function searchAMapPlaces(query, options) {
   return structured ? { places, total, page, pageSize } : places;
 }
 
-export async function getAMapPlace(id) {
+export async function getAMapPlace(id, options = {}) {
   const poiId = String(id || '').replace(/^amap-/, '').trim();
   if (!poiId) throw new Error('缺少地点标识。');
   const AMap = await mapService('PlaceSearch');
-  const service = new AMap.PlaceSearch({ extensions: 'all' });
+  const service = new AMap.PlaceSearch({
+    extensions: 'all',
+    ...(amapServiceLanguage(options.languageCode) === 'en' ? { languageCode: 'en' } : {}),
+  });
   const result = await serviceRequest((callback) => service.getDetails(poiId, callback), '地点详情暂不可用。');
   const poi = result?.poiList?.pois?.[0];
   if (!poi) throw new Error('暂未找到此地点的详细资料。');
   return poiResult(poi);
 }
 
-export async function reverseGeocodeAMap(position) {
+export async function reverseGeocodeAMap(position, options = {}) {
   if (!Array.isArray(position) || position.length !== 2 || !position.every((value) => Number.isFinite(Number(value)))) {
     throw new Error('地点坐标无效。');
   }
   const AMap = await mapService('Geocoder');
-  const service = new AMap.Geocoder({ extensions: 'all' });
+  const service = new AMap.Geocoder({
+    extensions: 'all',
+    lang: amapServiceLanguage(options.languageCode) === 'en' ? 'en' : 'zh_cn',
+  });
   const result = await serviceRequest((callback) => service.getAddress(toDisplayLngLat(...position), callback), '地址解析暂不可用。');
   const address = result?.regeocode;
   if (!address) throw new Error('暂未找到此位置的地址。');
@@ -249,7 +273,8 @@ export async function reverseGeocodeAMap(position) {
   return {
     id: `coordinate-${position.join('-')}`,
     poiId: null,
-    name: serviceText(address.addressComponent?.building?.name) || '选定的位置',
+    name: serviceText(address.addressComponent?.building?.name)
+      || (options.languageCode === 'en' ? 'Selected place' : '选定的位置'),
     address: serviceText(address.formattedAddress),
     position: position.map(Number),
     type: '', category: '', phone: '', website: '', businessHours: '', photos: [],

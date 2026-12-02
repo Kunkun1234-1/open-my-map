@@ -3,28 +3,44 @@ import { loadAMap, toDisplayLngLat, toStorageLngLat } from './amap.js';
 export const MAX_ROUTE_STOPS = 10; // Origin plus up to nine destinations, including the final stop.
 export const ROUTE_MODES = ['driving', 'walking', 'cycling'];
 
+const routeMessages = {
+  cancelled: ['路线规划已取消', 'Route planning was cancelled.'],
+  missingLeg: ['途经点之间没有可用路线，请调整地点。', 'No route is available between one or more stops. Adjust the stops and try again.'],
+  loadTimeout: ['路线服务加载超时，请检查网络与高德 Key 配置。', 'The route service took too long to load. Check the network and AMap key settings.'],
+  unavailable: ['路线服务暂不可用。', 'The route service is currently unavailable.'],
+  timeout: ['路线规划超时，请稍后重试。', 'Route planning timed out. Try again shortly.'],
+  permission: ['路线服务暂不可用，请检查服务权限。', 'The route service is unavailable. Check the AMap service permissions.'],
+  noRoute: ['暂未找到可用路线，请调整起点、终点或途经点。', 'No route was found. Adjust the origin, destination, or stops.'],
+  unsupported: ['不支持的出行方式。', 'This travel mode is not supported.'],
+  invalidStops: ['请设置有效起点和终点，最多添加九个目的地（含终点）。', 'Set a valid origin and destination. You can add up to nine destinations, including the final stop.'],
+};
+
+export function routeMessage(key, languageCode = 'zh') {
+  return routeMessages[key]?.[languageCode === 'en' ? 1 : 0] || '';
+}
+
 export function validRoutePosition(value) {
   if (!Array.isArray(value) || value.length < 2 || value[0] == null || value[1] == null || String(value[0]).trim() === '' || String(value[1]).trim() === '') return false;
   const [lng, lat] = value.map(Number);
   return Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lng) <= 180 && Math.abs(lat) <= 90;
 }
 
-export function parseRouteCoordinate(value) {
+export function parseRouteCoordinate(value, lang = 'zh') {
   const match = String(value || '').trim().match(/^(-?\d+(?:\.\d+)?)\s*[,，]\s*(-?\d+(?:\.\d+)?)$/);
   if (!match) return null;
   const position = [Number(match[1]), Number(match[2])];
-  if (!validRoutePosition(position)) throw new Error('坐标超出范围。请按经度,纬度输入。');
+  if (!validRoutePosition(position)) throw new Error(lang === 'en' ? 'Coordinates are out of range. Enter longitude, then latitude.' : '坐标超出范围。请按经度,纬度输入。');
   return position;
 }
 
-function abortError() {
-  const error = new Error('路线规划已取消');
+function abortError(languageCode) {
+  const error = new Error(routeMessage('cancelled', languageCode));
   error.name = 'AbortError';
   return error;
 }
 
-function checkAborted(signal) {
-  if (signal?.aborted) throw abortError();
+function checkAborted(signal, languageCode) {
+  if (signal?.aborted) throw abortError(languageCode);
 }
 
 function storagePosition(value) {
@@ -98,8 +114,8 @@ export function normalizeAMapRoutes(result, mode, points) {
   });
 }
 
-export function combineRouteLegs(legs, mode) {
-  if (!legs.length || legs.some((leg) => !leg.length)) throw new Error('途经点之间没有可用路线，请调整地点。');
+export function combineRouteLegs(legs, mode, languageCode = 'zh') {
+  if (!legs.length || legs.some((leg) => !leg.length)) throw new Error(routeMessage('missingLeg', languageCode));
   // Each combination consists only of actual service-returned legs. Bound the product for long itineraries.
   let combinations = [[]];
   for (const leg of legs) combinations = combinations.flatMap((previous) => leg.map((route) => [...previous, route])).slice(0, 32);
@@ -121,8 +137,8 @@ export function combineRouteLegs(legs, mode) {
   });
 }
 
-function pluginReady(AMap, pluginName, signal, timeoutMs) {
-  checkAborted(signal);
+function pluginReady(AMap, pluginName, signal, timeoutMs, languageCode) {
+  checkAborted(signal, languageCode);
   if (AMap[pluginName]) return Promise.resolve();
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -133,17 +149,17 @@ function pluginReady(AMap, pluginName, signal, timeoutMs) {
       signal?.removeEventListener('abort', onAbort);
       if (error) reject(error); else resolve();
     };
-    const onAbort = () => finish(abortError());
-    const timeout = setTimeout(() => finish(new Error('路线服务加载超时，请检查网络与高德 Key 配置。')), timeoutMs);
+    const onAbort = () => finish(abortError(languageCode));
+    const timeout = setTimeout(() => finish(new Error(routeMessage('loadTimeout', languageCode))), timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      AMap.plugin(`AMap.${pluginName}`, () => finish(AMap[pluginName] ? null : new Error('路线服务暂不可用。')));
+      AMap.plugin(`AMap.${pluginName}`, () => finish(AMap[pluginName] ? null : new Error(routeMessage('unavailable', languageCode))));
     } catch (error) { finish(error); }
   });
 }
 
-function searchRoute(AMap, pluginName, points, mode, signal, timeoutMs) {
-  checkAborted(signal);
+function searchRoute(AMap, pluginName, points, mode, signal, timeoutMs, languageCode) {
+  checkAborted(signal, languageCode);
   const service = new AMap[pluginName]({ hideMarkers: true, extensions: 'all' });
   const positions = points.map((point) => toDisplayLngLat(...point));
   return new Promise((resolve, reject) => {
@@ -156,14 +172,17 @@ function searchRoute(AMap, pluginName, points, mode, signal, timeoutMs) {
       service.clear?.();
       if (error) reject(error); else resolve(routes);
     };
-    const onAbort = () => finish(abortError());
-    const timeout = setTimeout(() => finish(new Error('路线规划超时，请稍后重试。')), timeoutMs);
+    const onAbort = () => finish(abortError(languageCode));
+    const timeout = setTimeout(() => finish(new Error(routeMessage('timeout', languageCode))), timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
     const callback = (status, result) => {
-      if (signal?.aborted) { finish(abortError()); return; }
+      if (signal?.aborted) { finish(abortError(languageCode)); return; }
       const routes = status === 'complete' ? normalizeAMapRoutes(result, mode, points) : [];
       if (!routes.length) {
-        finish(new Error(status === 'error' ? String(result?.info || result || '路线服务暂不可用，请检查服务权限。') : '暂未找到可用路线，请调整起点、终点或途经点。'));
+        const serviceError = languageCode === 'en'
+          ? routeMessage('permission', languageCode)
+          : String(result?.info || result || routeMessage('permission', languageCode));
+        finish(new Error(status === 'error' ? serviceError : routeMessage('noRoute', languageCode)));
       } else finish(null, routes);
     };
     try {
@@ -175,20 +194,21 @@ function searchRoute(AMap, pluginName, points, mode, signal, timeoutMs) {
 
 /** WGS84 in/out. AMap only sees GCJ02. Services run without a map so previews remain under React's control. */
 export async function routeAMapAlternatives(points, mode = 'driving', options = {}) {
-  if (!ROUTE_MODES.includes(mode)) throw new Error('不支持的出行方式。');
+  const languageCode = options.languageCode === 'en' ? 'en' : 'zh';
+  if (!ROUTE_MODES.includes(mode)) throw new Error(routeMessage('unsupported', languageCode));
   if (!Array.isArray(points) || points.length < 2 || points.length > MAX_ROUTE_STOPS || points.some((point) => !validRoutePosition(point))) {
-    throw new Error('请设置有效起点和终点，最多添加九个目的地（含终点）。');
+    throw new Error(routeMessage('invalidStops', languageCode));
   }
   const { signal, timeoutMs = 15_000, load = loadAMap } = options;
-  checkAborted(signal);
+  checkAborted(signal, languageCode);
   const AMap = await load();
   const pluginName = mode === 'walking' ? 'Walking' : mode === 'cycling' ? 'Riding' : 'Driving';
-  await pluginReady(AMap, pluginName, signal, timeoutMs);
-  checkAborted(signal);
-  if (mode === 'driving' || points.length === 2) return searchRoute(AMap, pluginName, points, mode, signal, timeoutMs);
-  const legs = await Promise.all(points.slice(1).map((destination, index) => searchRoute(AMap, pluginName, [points[index], destination], mode, signal, timeoutMs)));
-  checkAborted(signal);
-  return combineRouteLegs(legs, mode);
+  await pluginReady(AMap, pluginName, signal, timeoutMs, languageCode);
+  checkAborted(signal, languageCode);
+  if (mode === 'driving' || points.length === 2) return searchRoute(AMap, pluginName, points, mode, signal, timeoutMs, languageCode);
+  const legs = await Promise.all(points.slice(1).map((destination, index) => searchRoute(AMap, pluginName, [points[index], destination], mode, signal, timeoutMs, languageCode)));
+  checkAborted(signal, languageCode);
+  return combineRouteLegs(legs, mode, languageCode);
 }
 
 export function routeDataForSave(route, stops, selectedAlternativeIndex = 0) {

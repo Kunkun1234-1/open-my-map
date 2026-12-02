@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api.js';
+import { BASE_MAPS, normalizeBaseMapKey } from '../../shared/base-map.js';
 import { useAuth } from '../auth.jsx';
 import { useI18n } from '../i18n/index.jsx';
 import { goBack, navigate } from '../navigation.js';
@@ -254,7 +255,7 @@ export default function MapLibrary() {
         map.project_id !== Number(selectedProjectId)
       )
         return false;
-      if (basemapFilter !== 'all' && map.base_map !== basemapFilter)
+      if (basemapFilter !== 'all' && normalizeBaseMapKey(map.base_map) !== basemapFilter)
         return false;
       if (
         normalizedQuery &&
@@ -347,6 +348,7 @@ export default function MapLibrary() {
       setMapView('grid');
       if (nextSection === 'home' || nextSection === 'projects') setProjectView('grid');
       navigate(libraryPath(nextSection, 'all', nextTab));
+      if (isAbout || nextSection === 'about') window.scrollTo(0, 0);
     };
     if (nextSection === 'projects' && selectedProjectId !== 'all') {
       transitionProject(update);
@@ -493,7 +495,7 @@ export default function MapLibrary() {
   );
 
   return (
-    <main className={`dashboard-page${isHome ? ' workspace-home' : ''}`}>
+    <main className={`dashboard-page${isHome ? ' workspace-home' : ''}${isAbout ? ' workspace-about-page' : ''}`}>
       <LibrarySidebar
         user={user}
         projects={projects}
@@ -508,7 +510,7 @@ export default function MapLibrary() {
         t={t}
       />
       <div className="dashboard-content" inert={sidebarOpen}>
-        <header className="dashboard-topbar on-white">
+        {!isAbout && <header className="dashboard-topbar on-white">
           <button
             className="icon-button dashboard-mobile-menu"
             onClick={() => setSidebarOpen(true)}
@@ -516,7 +518,7 @@ export default function MapLibrary() {
           >
             <Menu size={21} />
           </button>
-          {isAbout ? null : searchControl}
+          {searchControl}
           <div className="dashboard-topbar-actions">
             <div className="dashboard-activity-anchor" ref={activityRef}>
               <button
@@ -563,7 +565,7 @@ export default function MapLibrary() {
               ) : null}
             </div>
           </div>
-        </header>
+        </header>}
         {isHome ? (
           <LibraryHero
             user={user}
@@ -605,7 +607,8 @@ export default function MapLibrary() {
             />
           ) : null}
           {isAbout ? (
-            <WorkspaceAbout lang={lang} t={t} onOpenMaps={() => changeSection('maps')} />
+            <WorkspaceAbout t={t} lang={lang} onNavigate={changeSection} onMenu={() => setSidebarOpen(true)}
+              onCreate={canCreateInProject && !loading ? openCreateMap : undefined} />
           ) : null}
           {!isHome && !isProjects && !isAbout ? (
             <section
@@ -713,15 +716,9 @@ export default function MapLibrary() {
                       onChange={(event) => setBasemapFilter(event.target.value)}
                     >
                       <option value="all">{t('dashboard.anyBasemap')}</option>
-                      <option value="standard">
-                        {lang === 'zh' ? '标准' : 'Standard'}
-                      </option>
-                      <option value="satellite">
-                        {lang === 'zh' ? '卫星' : 'Satellite'}
-                      </option>
-                      <option value="terrain">
-                        {lang === 'zh' ? '浅色' : 'Light'}
-                      </option>
+                      {Object.entries(BASE_MAPS).map(([key, option]) => (
+                        <option key={key} value={key}>{lang === 'zh' ? option.name : option.englishName}</option>
+                      ))}
                     </select>
                   </label>
                   <button
