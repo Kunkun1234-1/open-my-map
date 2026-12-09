@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Trash2, X } from 'lucide-react';
+import { featureDetailImageStyle } from '../../shared/feature-details.js';
 import { useI18n } from '../i18n/index.jsx';
 import './feature-media-gallery.css';
 
@@ -36,6 +37,10 @@ export function validateMediaSelection(fileList, existingCount = 0, lang = 'zh')
   return files;
 }
 
+function imageKey(attachment) {
+  return attachment.placementKey ?? attachment.id;
+}
+
 export default function FeatureMediaGallery({
   attachments = [],
   featureName,
@@ -44,6 +49,7 @@ export default function FeatureMediaGallery({
   deleteDisabled = false,
   deletingId = null,
   onDelete,
+  removeLabel,
 }) {
   const { t } = useI18n();
   const name = featureName || t('editor.selectedPlace');
@@ -54,16 +60,16 @@ export default function FeatureMediaGallery({
   const images = useMemo(() => attachments.filter((attachment) => attachment.kind === 'image'), [attachments]);
   const imagesRef = useRef(images);
   imagesRef.current = images;
-  const activeImage = images.find((attachment) => attachment.id === activeImageId) || null;
+  const activeImage = images.find((attachment) => imageKey(attachment) === activeImageId) || null;
 
   const closeLightbox = () => setActiveImageId(null);
   const moveLightbox = (offset) => {
     setActiveImageId((currentId) => {
       const currentImages = imagesRef.current;
       if (currentImages.length < 2) return currentId;
-      const currentIndex = currentImages.findIndex((attachment) => attachment.id === currentId);
+      const currentIndex = currentImages.findIndex((attachment) => imageKey(attachment) === currentId);
       const nextIndex = ((currentIndex < 0 ? 0 : currentIndex) + offset + currentImages.length) % currentImages.length;
-      return currentImages[nextIndex].id;
+      return imageKey(currentImages[nextIndex]);
     });
   };
 
@@ -123,38 +129,41 @@ export default function FeatureMediaGallery({
 
   return (
     <div className={`feature-media-grid${compact ? ' compact' : ''}${editable ? ' editable' : ''}`}>
-      {visibleAttachments.map((attachment) => (
-        <article className={`feature-media-item ${attachment.kind}`} key={attachment.id}>
+      {visibleAttachments.map((attachment) => {
+        const format = attachment.imageFormat ? featureDetailImageStyle(attachment.imageFormat) : {};
+        const removal = removeLabel?.(attachment);
+        return <article className={`feature-media-item ${attachment.kind}`} key={imageKey(attachment)}>
           {attachment.kind === 'image' ? (
             <button
               type="button"
               className="feature-media-open"
+              style={{ aspectRatio: format.aspectRatio === 'auto' ? undefined : format.aspectRatio }}
               aria-label={t('media.view', { file: attachment.original_name })}
               onClick={(event) => {
                 triggerRef.current = event.currentTarget;
-                setActiveImageId(attachment.id);
+                setActiveImageId(imageKey(attachment));
               }}
             >
-              <img src={attachment.url} alt={`${name} · ${attachment.original_name}`} loading="lazy" decoding="async" />
+              <img src={attachment.url} style={{ objectFit: format.objectFit }} alt={`${name} · ${attachment.original_name}`} loading="lazy" decoding="async" />
             </button>
           ) : (
             <video src={attachment.url} controls playsInline preload="metadata" aria-label={`${name} · ${attachment.original_name}`} />
           )}
           {!compact ? <div className="feature-media-meta"><span title={attachment.original_name}>{attachment.original_name}</span><small>{formatFileSize(attachment.size_bytes)}</small></div> : null}
           {editable ? (
-            <button type="button" className="feature-media-delete" onClick={() => onDelete?.(attachment)} disabled={deleteDisabled || deletingId === attachment.id} aria-label={t('media.remove', { file: attachment.original_name })} title={t('media.delete')}>
-              <X size={12} strokeWidth={1.5} />
+            <button type="button" className="feature-media-delete" onClick={() => onDelete?.(attachment)} disabled={deleteDisabled || deletingId === attachment.id} aria-label={removal || t('media.remove', { file: attachment.original_name })} title={removal || t('media.delete')}>
+              <Trash2 size={14} />
             </button>
           ) : null}
-        </article>
-      ))}
+        </article>;
+      })}
       {remaining > 0 ? <span className="feature-media-more">{t('media.more', { n: remaining })}</span> : null}
       {activeImage && typeof document !== 'undefined' ? createPortal(
         <div className="feature-media-lightbox" onMouseDown={(event) => { if (event.target === event.currentTarget) closeLightbox(); }}>
           <section ref={dialogRef} className="feature-media-lightbox-dialog" role="dialog" aria-modal="true" aria-label={t('media.viewer', { name })}>
             <header>
               <strong title={activeImage.original_name}>{activeImage.original_name}</strong>
-              <span>{images.findIndex((attachment) => attachment.id === activeImage.id) + 1} / {images.length}</span>
+              <span>{images.findIndex((attachment) => imageKey(attachment) === imageKey(activeImage)) + 1} / {images.length}</span>
               <button ref={closeRef} type="button" onClick={closeLightbox} aria-label={t('media.close')} title={t('common.close')}><X size={22} /></button>
             </header>
             <div className="feature-media-lightbox-stage">

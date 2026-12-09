@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Camera, GitFork, MapPin, Move, PaintBucket, Pencil, Route, Ruler, Shapes, Trash2, X } from 'lucide-react';
-import FeatureDetailContent from '../FeatureDetailContent.jsx';
+import { getFeatureDetailPhotos } from '../../../shared/feature-details.js';
 import FeatureMediaGallery from '../FeatureMediaGallery.jsx';
 import { geometryCoordinates } from '../map-engine-utils.js';
 import { formatRouteDuration } from '../../routing.js';
@@ -10,10 +10,8 @@ import MarkerStylePopover from './MarkerStylePopover.jsx';
 
 export const COLORS = ['#1a73e8', '#00897b', '#8e24aa', '#e85d4a', '#f9ab00', '#d93025', '#5f6368', '#039be5'];
 
-export default function FeatureCard({ feature, layer, canEdit, busy = false, lang, onClose, onCopyCoordinates, onStyle, onStylePreview, onEditDetails, onMedia, onDeleteAttachment, onRoute, onAdjust, onDelete }) {
+export default function FeatureCard({ feature, layer, canEdit, busy = false, lang, onClose, onCopyCoordinates, onStyle, onStylePreview, onEditDetails, onRemovePhoto, onMedia, onRoute, onAdjust, onDelete }) {
   const [styleOpen, setStyleOpen] = useState(false);
-  const [deletingAttachmentId, setDeletingAttachmentId] = useState(null);
-  const [mediaError, setMediaError] = useState('');
   const styleButtonRef = useRef(null);
   const text = (zh, en) => lang === 'en' ? en : zh;
   const isPoint = feature.type === 'Point';
@@ -25,55 +23,24 @@ export default function FeatureCard({ feature, layer, canEdit, busy = false, lan
     : isPolygon ? rings.reduce((total, ring) => total + measurementDistance(ring, true), 0)
       : measurementDistance(geometryCoordinates(feature.geometry));
   const area = isPolygon ? Math.max(0, measurementArea(rings[0] || []) - rings.slice(1).reduce((total, ring) => total + measurementArea(ring), 0)) : 0;
-  const description = feature.description?.trim();
-  const hasStory = Array.isArray(feature.detail_blocks);
+  const photos = useMemo(() => getFeatureDetailPhotos(feature), [feature]);
   const currentColor = feature.style.color || layer.style.color || '#1a73e8';
-
-  const removeAttachment = async (attachment) => {
-    if (!canEdit || busy || deletingAttachmentId !== null || !onDeleteAttachment) return;
-    if (!window.confirm(text(`删除附件“${attachment.original_name}”？`, `Delete attachment “${attachment.original_name}”?`))) return;
-    try {
-      setMediaError('');
-      setDeletingAttachmentId(attachment.id);
-      await onDeleteAttachment(attachment.id, feature.id);
-    } catch (deleteError) {
-      setMediaError(deleteError.message);
-    } finally {
-      setDeletingAttachmentId(null);
-    }
-  };
-
-  const mediaGallery = <FeatureMediaGallery
-    attachments={feature.attachments}
-    featureName={feature.name}
-    compact
-    editable={canEdit && Boolean(onDeleteAttachment)}
-    deleteDisabled={busy || deletingAttachmentId !== null}
-    deletingId={deletingAttachmentId}
-    onDelete={removeAttachment}
-  />;
 
   return (
     <article
-      className={`my-maps-place-card feature-detail-card${hasStory ? ' feature-story-card' : ''}`}
+      className="my-maps-place-card feature-detail-card"
       aria-label={`${feature.name} ${isPoint ? text('地点详情', 'place details') : text('详情', 'details')}`}
       onClickCapture={(event) => { event.nativeEvent.openMyMapCardInteraction = true; }}
     >
       <header className="place-card-header">
         <div>
           <h2>{feature.name}</h2>
-          {description && !hasStory ? <p>{description}</p> : null}
         </div>
         <button type="button" className="place-card-close" onClick={onClose} aria-label={isPoint ? text('关闭地点详情', 'Close place details') : text('关闭要素详情', 'Close feature details')} title={text('关闭', 'Close')}><X size={21} /></button>
       </header>
-      {hasStory ? <>
-        <div className="feature-card-story"><FeatureDetailContent feature={feature} lang={lang} compact /></div>
-        {canEdit && feature.attachments?.length ? <details className="feature-card-attachments">
-          <summary>{text('管理附件', 'Manage attachments')}</summary>
-          {mediaGallery}
-        </details> : null}
-      </> : mediaGallery}
-      {mediaError ? <p className="feature-card-media-error" role="alert">{mediaError}</p> : null}
+      <FeatureMediaGallery attachments={photos} featureName={feature.name} compact editable={canEdit}
+        deleteDisabled={busy} onDelete={onRemovePhoto}
+        removeLabel={(photo) => text(`从详情中移除照片：${photo.original_name}`, `Remove photo from details: ${photo.original_name}`)} />
       <footer className="place-card-footer">
         {isPoint ? <button type="button" className="place-card-coordinates" onClick={onCopyCoordinates} aria-label={text(`复制坐标 ${coordinates}`, `Copy coordinates ${coordinates}`)} title={text('复制坐标', 'Copy coordinates')}>
           <MapPin size={14} /><span>{coordinates}</span>

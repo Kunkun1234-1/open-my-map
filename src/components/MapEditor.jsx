@@ -7,6 +7,7 @@ import {
   Shapes, Table2, Trash2, Undo2, Upload, Video, X, ZoomIn, ZoomOut, Maximize, Minimize, Bike, Footprints, Waypoints,
 } from 'lucide-react';
 import { api } from '../api.js';
+import { getFeatureDetailBlocks, removeDetailCard } from '../../shared/feature-details.js';
 import { navigate } from '../App.jsx';
 import { goBack } from '../navigation.js';
 import { useAuth } from '../auth.jsx';
@@ -1105,11 +1106,11 @@ export default function MapEditor({ mapId }) {
     } else if (edit) setDetailFeature(feature);
   }, [directions.close, directions.openFrom, isMobile, placeSearch.clear]);
 
-  const uploadFeatureAttachments = async (featureId, files) => {
+  const uploadFeatureAttachments = async (featureId, files, options) => {
     if (!canEdit) throw new Error(text('当前为只读权限', 'This map is read-only'));
     try {
       setSaving(true);
-      const data = await performEdit('Upload attachments', () => api.uploadAttachments(featureId, files), {record: false});
+      const data = await performEdit('Upload attachments', () => api.uploadAttachments(featureId, files, options), {record: false});
       setToast(text(`已上传 ${files.length} 个附件`, `${files.length} attachments uploaded`));
       return attachmentsForFeature(data, featureId);
     } catch (requestError) {
@@ -1139,7 +1140,7 @@ export default function MapEditor({ mapId }) {
     }
     try {
       const files = validateMediaSelection(selectedFiles, targetFeature.attachments?.length || 0, lang);
-      await uploadFeatureAttachments(targetFeature.id, files);
+      await uploadFeatureAttachments(targetFeature.id, files, { placeInDetails: true });
       setSelectedFeatureId(targetFeature.id);
     } catch (requestError) {
       setToast(requestError.message);
@@ -1236,6 +1237,22 @@ export default function MapEditor({ mapId }) {
     });
     setToast(text('图文详情已保存', 'Story saved'));
     return true;
+  };
+
+  const removeFeaturePhoto = async (feature, photo) => {
+    try {
+      await performEdit('Remove photo from feature details', (expectedFingerprint) => {
+        const blocks = getFeatureDetailBlocks(feature);
+        return api.updateFeature(feature.id, {
+          detail_blocks: removeDetailCard(blocks, photo.blockId, photo.imageIndex),
+          expectedVersion: feature.version,
+          expectedFingerprint,
+        });
+      });
+      setToast(text('照片已从详情移除，可撤销', 'Photo removed from details. You can undo this.'));
+    } catch (error) {
+      setToast(error.message);
+    }
   };
 
   const deleteFeatureFromCard = async (feature) => {
@@ -1522,8 +1539,8 @@ export default function MapEditor({ mapId }) {
         setFeatureStylePreview((current) => style ? { featureId, style } : current?.featureId === featureId ? null : current);
       }}
       onEditDetails={() => setDetailFeature(selectedFeatureContext.feature)}
+      onRemovePhoto={(photo) => removeFeaturePhoto(selectedFeatureContext.feature, photo)}
       onMedia={() => requestQuickMedia(selectedFeatureContext.feature)}
-      onDeleteAttachment={deleteFeatureAttachment}
       onAdjust={() => setEditingFeatureId(selectedFeatureId)}
       onRoute={() => selectedFeatureContext.feature.style?.routeData
         ? openDirections({ savedFeature: selectedFeatureContext.feature, layerId: selectedFeatureContext.layer.id, featureId: selectedFeatureId })
@@ -1728,6 +1745,7 @@ export default function MapEditor({ mapId }) {
       {editingStoryFeature ? <FeatureDetailEditor
         key={editingStoryFeature.id}
         feature={editingStoryFeature}
+        compactTools={isMobile}
         lang={lang}
         onClose={() => setDetailFeature(null)}
         onSave={saveFeatureStory}

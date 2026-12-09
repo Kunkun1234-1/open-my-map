@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronLeft, ChevronRight, Earth, GripVertical, Layers, MapPin, Pentagon, Route, Search, Share2, Video } from 'lucide-react';
 import { LanguageSwitch, useI18n } from '../i18n/index.jsx';
+import { getFeatureDetailPhotos } from '../../shared/feature-details.js';
 import AmapMap from './AmapMap.jsx';
 import { geometryCoordinates } from './map-engine-utils.js';
 import { moveStoryRecord, orderStoryRecords, sharedMapLayers, sharedPresentationLayers } from './shared-map-utils.js';
@@ -16,7 +17,7 @@ import './shared-map-viewer.css';
 
 function RecordCard({ feature, layer, selected, onSelect, sequence, draggable, text }) {
   const [failedMedia, setFailedMedia] = useState(null);
-  const media = feature.attachments?.find((item) => item.kind === 'image') || feature.attachments?.[0];
+  const media = useMemo(() => getFeatureDetailPhotos(feature)[0] || feature.attachments?.find((item) => item.kind === 'video'), [feature]);
   const showMedia = media && failedMedia !== media.id;
   const excerpt = feature.description?.trim();
   const type = feature.type === 'Point' ? 'place' : feature.type === 'Polygon' ? 'area' : 'route';

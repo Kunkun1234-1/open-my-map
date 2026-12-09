@@ -1,5 +1,5 @@
 .feature-detail-content { display: grid; gap: 15px; padding: 4px 16px 16px; color: var(--paper-ink); }
-.feature-detail-text { margin: 0; font-size: 14px; line-height: 1.78; white-space: pre-wrap; overflow-wrap: anywhere; }
+.feature-detail-text { margin: 0; font-size: var(--detail-body-size, 14px); line-height: 1.78; white-space: pre-wrap; overflow-wrap: anywhere; }
 .feature-detail-images { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .feature-detail-images.count-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .feature-detail-images figure { min-width: 0; margin: 0; }
@@ -9,11 +9,12 @@
 .feature-detail-images img { display: block; width: 100%; height: auto; max-height: 430px; object-fit: contain; background: transparent; box-shadow: 0 3px 10px rgb(20 20 19 / 16%); }
 .feature-detail-images.count-2 img { aspect-ratio: 4 / 3; height: auto; object-fit: cover; }
 .feature-detail-images figcaption { padding-top: 7px; color: var(--paper-muted); font-size: 11px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-.feature-detail-content.compact { gap: 11px; padding-top: 10px; }
-.feature-detail-content.compact .feature-detail-text { font-size: 13px; line-height: 1.65; }
+.feature-detail-content.compact { --detail-body-size: 13px; gap: 11px; padding-top: 10px; }
+.feature-detail-content.compact .feature-detail-text { line-height: 1.65; }
 .feature-detail-content.compact .feature-detail-images img { max-height: 260px; }
 
 .feature-detail-canvas {
+  --detail-body-size: 3.4cqw;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -27,7 +28,6 @@
 .feature-detail-canvas-card > .feature-detail-text {
   min-height: 0;
   padding: 1.7cqw;
-  font-size: 3.4cqw;
   line-height: 1.4;
 }
 .feature-detail-canvas-card figure { margin: 0; }
@@ -43,7 +43,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.feature-detail-content.compact .feature-detail-canvas-card > .feature-detail-text { font-size: 3.4cqw; line-height: 1.4; }
+.feature-detail-content.compact .feature-detail-canvas-card > .feature-detail-text { line-height: 1.4; }
 
 .feature-detail-lightbox { position: fixed; inset: 0; z-index: 4000; display: grid; place-items: center; padding: 24px; background: rgb(12 12 12 / 91%); }
 .feature-detail-lightbox > section { display: grid; grid-template-rows: 56px minmax(0, 1fr); width: min(1080px, 100%); height: min(90dvh, 820px); background: #111; box-shadow: 0 20px 60px rgb(0 0 0 / 45%); }

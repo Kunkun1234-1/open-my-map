@@ -35,7 +35,7 @@ import { attachRealtime, broadcastMapOp, createMapOp, disconnectRealtimeUser } f
 import { createPublicPreviewAMapProxy, loadPublicPreviewAMapCredentials } from './preview-amap.js';
 import { getPasswordResetDelivery } from './password-reset-mail.js';
 import { BASE_MAP_FEATURES, BASE_MAP_KEYS, normalizeBaseMapFeatures } from '../shared/base-map.js';
-import { readFeatureDetailCanvasPosition } from '../shared/feature-details.js';
+import { detailImageOptions, detailTextOptions, readFeatureDetailCanvasPosition } from '../shared/feature-details.js';
 
 const app = express();
 const publicPreview = process.env.OPEN_MY_MAP_PUBLIC_PREVIEW === '1';
@@ -200,6 +200,16 @@ function httpError(message, status = 400) {
   return error;
 }
 
+function validateDetailFormat(item, options) {
+  const format = {};
+  for (const [field, values] of Object.entries(options)) {
+    if (!Object.hasOwn(item, field)) continue;
+    if (!values.includes(item[field])) throw httpError(`图文格式 ${field} 无效`);
+    format[field] = item[field];
+  }
+  return format;
+}
+
 function validateDetailBlocks(value, featureId = null) {
   if (value === null) return null;
   if (!Array.isArray(value)) throw httpError('图文详情必须是数组或 null');
@@ -219,7 +229,7 @@ function validateDetailBlocks(value, featureId = null) {
       if (block.text.length > MAX_DETAIL_TEXT_LENGTH) throw httpError(`单个文字内容块不能超过 ${MAX_DETAIL_TEXT_LENGTH} 个字符`);
       const canvas = readFeatureDetailCanvasPosition(block.canvas);
       if (Object.hasOwn(block, 'canvas') && !canvas) throw httpError('文字内容块画布位置无效');
-      const result = { id: blockId, type: 'text', text: block.text, ...(canvas ? { canvas } : {}) };
+      const result = { id: blockId, type: 'text', text: block.text, ...validateDetailFormat(block, detailTextOptions), ...(canvas ? { canvas } : {}) };
       if (Object.hasOwn(block, 'runs')) {
         if (!Array.isArray(block.runs) || block.runs.length > MAX_DETAIL_TEXT_RUNS) {
           throw httpError(`文字内容块格式不能超过 ${MAX_DETAIL_TEXT_RUNS} 段`);
@@ -264,6 +274,7 @@ function validateDetailBlocks(value, featureId = null) {
         return {
           attachmentId: image.attachmentId,
           caption: image.caption,
+          ...validateDetailFormat(image, detailImageOptions),
           ...(Object.hasOwn(image, 'width') ? { width: image.width } : {}),
           ...(canvas ? { canvas } : {}),
         };
@@ -1624,15 +1635,13 @@ app.post('/api/features/:featureId/attachments', requireUser, mediaUpload.array(
     return;
   }
   if (!files.length) throw httpError('请选择要上传的图片或视频');
-  const existingCount = Number(db.prepare('SELECT COUNT(*) AS count FROM attachments WHERE feature_id = ?').get(featureId).count);
-  if (existingCount + files.length > MAX_ATTACHMENTS_PER_FEATURE) {
-    cleanupTemporaryFiles(files);
-    throw httpError(`每个地点最多保存 ${MAX_ATTACHMENTS_PER_FEATURE} 个附件`, 409);
-  }
-
   const prepared = [];
   let transactionStarted = false;
   try {
+    const { placeInDetails } = req.body;
+    if (placeInDetails !== undefined && !['true', 'false'].includes(placeInDetails)) {
+      throw httpError('placeInDetails 必须为布尔值');
+    }
     for (const file of files) {
       const detected = await fileTypeFromFile(file.path);
       if (!detected || !supportedMediaTypes.has(detected.mime)) {
@@ -1657,10 +1666,26 @@ app.post('/api/features/:featureId/attachments', requireUser, mediaUpload.array(
       });
     }
 
-    // 文件检测会 await；检测期间地图可能已被移至回收站。
-    if (!getMap(feature.map_id)) throw httpError('地图不存在', 404);
-    db.exec('BEGIN');
+    // File inspection yields. Read permissions, content and capacity again under the write lock.
+    db.exec('BEGIN IMMEDIATE');
     transactionStarted = true;
+    const current = db.prepare(`
+      SELECT f.detail_blocks_json FROM features f
+      JOIN layers l ON l.id = f.layer_id JOIN maps m ON m.id = l.map_id
+      WHERE f.id = ? AND m.id = ? AND m.deleted_at IS NULL
+    `).get(featureId, feature.map_id);
+    if (!current) throw httpError('地图或要素不存在', 404);
+    if (!canEditMap(req.user, feature.map_id)) throw httpError('无权修改该地图', 403);
+    const existingCount = db.prepare('SELECT COUNT(*) AS count FROM attachments WHERE feature_id = ?').get(featureId).count;
+    if (existingCount + prepared.length > MAX_ATTACHMENTS_PER_FEATURE) {
+      throw httpError(`每个地点最多保存 ${MAX_ATTACHMENTS_PER_FEATURE} 个附件`, 409);
+    }
+    const imageCount = prepared.filter((item) => item.kind === 'image').length;
+    const detailBlocks = placeInDetails === 'true' && imageCount && current.detail_blocks_json != null
+      ? JSON.parse(current.detail_blocks_json) : null;
+    if (detailBlocks && detailBlocks.length + imageCount > MAX_DETAIL_BLOCKS) {
+      throw httpError(`图文详情不能超过 ${MAX_DETAIL_BLOCKS} 个内容块`, 409);
+    }
     const insert = db.prepare(`
       INSERT INTO attachments (feature_id, kind, original_name, stored_name, mime_type, size_bytes, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -1668,10 +1693,18 @@ app.post('/api/features/:featureId/attachments', requireUser, mediaUpload.array(
     for (const item of prepared) {
       renameSync(item.file.path, item.destination);
       item.moved = true;
-      insert.run(featureId, item.kind, item.originalName, item.storedName, item.mimeType, item.file.size, now());
+      const result = insert.run(featureId, item.kind, item.originalName, item.storedName, item.mimeType, item.file.size, now());
+      if (detailBlocks && item.kind === 'image') {
+        detailBlocks.push({
+          id: crypto.randomUUID(),
+          type: 'images',
+          images: [{ attachmentId: Number(result.lastInsertRowid), caption: '' }],
+        });
+      }
     }
     db.prepare('UPDATE maps SET updated_at = ?, version = version + 1 WHERE id = ?').run(now(), feature.map_id);
-    db.prepare('UPDATE features SET version = version + 1, updated_at = ? WHERE id = ?').run(now(), featureId);
+    db.prepare('UPDATE features SET detail_blocks_json = ?, version = version + 1, updated_at = ? WHERE id = ?')
+      .run(detailBlocks ? JSON.stringify(detailBlocks) : current.detail_blocks_json, now(), featureId);
     audit('upload', 'feature', featureId, `上传 ${prepared.length} 个图片/视频附件`);
     db.exec('COMMIT');
     transactionStarted = false;

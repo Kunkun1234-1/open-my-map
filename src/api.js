@@ -127,7 +127,9 @@ export const api = {
   updateFeature: (featureId, body) => request(`/api/features/${featureId}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteFeature: (featureId, body = {}) => request(`/api/features/${featureId}`, { method: 'DELETE', body: JSON.stringify(body) }),
   moveFeature: (featureId, body) => request(`/api/features/${featureId}/move`, { method: 'POST', body: JSON.stringify(body) }),
-  uploadAttachments: (featureId, files) => uploadMedia(`/api/features/${featureId}/attachments`, files),
+  uploadAttachments: (featureId, files, { placeInDetails = false } = {}) => uploadMedia(
+    `/api/features/${featureId}/attachments`, files, 'files', { placeInDetails: placeInDetails || undefined },
+  ),
   deleteAttachment: (attachmentId) => request(`/api/attachments/${attachmentId}`, { method: 'DELETE' }),
   share: (mapId, access = 'view') => request(`/api/maps/${mapId}/share`, { method: 'POST', body: JSON.stringify({ access }) }),
   publicMap: (token) => request(`/api/public/${token}`),

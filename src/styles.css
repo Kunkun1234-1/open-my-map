@@ -453,6 +453,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .draft-point-actions .draft-point-media-button { min-width: 0; max-width: 170px; padding: 0 7px; display: flex; align-items: center; gap: 6px; color: var(--paper-muted); font-weight: 500; }
 .draft-point-media-button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .my-maps-place-card > .feature-media-grid { margin: 0 16px 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.feature-detail-card > .feature-media-grid.compact { margin-top: 0; grid-template-columns: repeat(auto-fit, minmax(min(90px, 100%), 1fr)); }
+.feature-detail-card > .feature-media-grid.editable { max-height: min(320px, 44dvh); overflow-y: auto; }
+.feature-detail-card .feature-media-delete { width: 28px; height: 28px; }
+.feature-detail-card .feature-media-open { max-height: min(200px, 32dvh); }
 .place-card-footer { min-height: 44px; position: relative; border-top: 1px solid var(--paper-rule); display: flex; align-items: center; gap: 4px; padding: 0 7px 0 13px; }
 .place-card-coordinates { min-width: 0; flex: 1; height: 36px; border: 0; border-radius: 0; background: transparent; color: var(--paper-muted); padding: 0 5px 0 0; display: flex; align-items: center; gap: 5px; text-align: left; }
 .place-card-coordinates:hover { color: var(--paper-ink); }
@@ -461,7 +465,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .place-card-actions button { width: 34px; height: 40px; margin: 0; border: 0; border-radius: 0; background: transparent; color: var(--paper-muted); padding: 0; display: grid; place-items: center; }
 .place-card-actions button:hover, .place-card-actions button.active { background: var(--paper-hover); color: var(--paper-action); }
 .place-card-actions button.danger:hover { color: var(--paper-danger); }
-.feature-detail-card .place-card-header { min-height: 130px; padding: 20px 48px 16px 18px; }
+.feature-detail-card .place-card-header { min-height: 0; padding: 20px 48px 10px 18px; }
+.amap-native-info-window .feature-detail-card { display: flex; flex-direction: column; min-height: 176px; }
+.amap-native-info-window .feature-detail-card > .place-card-footer { margin-top: auto; }
 .feature-detail-card .place-card-header h2 { font-size: 19px; font-weight: 700; }
 .feature-detail-card .place-card-close { top: 12px; right: 10px; }
 .feature-detail-card .place-card-footer { min-height: 46px; border-top: 0; gap: 10px; padding: 0 12px 5px 18px; flex-wrap: wrap; }
@@ -471,12 +477,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .feature-card-edit-actions { display: flex; justify-content: flex-end; padding: 0 15px 10px; }
 .feature-card-edit-actions button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 7px; border: 0; border-radius: 0; background: transparent; color: var(--paper-muted); font-size: 12px; cursor: pointer; }
 .feature-card-edit-actions button:hover { background: var(--paper-hover); color: var(--paper-action); }
-.feature-story-card .place-card-header { min-height: 0; padding-bottom: 10px; }
-.feature-card-story { max-height: min(300px, 42dvh); overflow: auto; overscroll-behavior: contain; }
-.feature-card-story > .feature-media-grid { margin: 0 16px 12px; }
-.feature-card-attachments { margin: 0 16px 10px; color: var(--paper-muted); font-size: 12px; }
-.feature-card-attachments summary { width: fit-content; cursor: pointer; }
-.feature-card-attachments .feature-media-grid { max-height: 190px; overflow: auto; }
 .selected-edit-tip button { pointer-events: auto; margin-left: 12px; padding: 5px 9px; border: 0; border-radius: 0; background: var(--paper-selected); color: var(--paper-action); cursor: pointer; }
 .place-card-style-picker { width: 204px; position: absolute; right: 42px; bottom: 47px; z-index: 2; border: 1px solid var(--paper-rule); border-radius: 0; background: var(--paper-raised); padding: 11px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
 .place-card-style-picker button { width: 28px; height: 28px; justify-self: center; border: 2px solid var(--paper-rule); border-radius: 50%; background: var(--color); box-shadow: 0 0 0 1px var(--paper-ink); padding: 0; }
@@ -484,7 +484,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .place-card-style-picker button.active { box-shadow: 0 0 0 2px var(--paper-action), inset 0 0 0 3px var(--paper-ink); }
 .feature-media-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
 .feature-media-grid.compact { gap: 5px; margin-top: 9px; }
-.my-maps-place-card > .feature-media-grid.compact.editable { max-height: 190px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; scrollbar-width: thin; }
 .feature-media-item { min-width: 0; position: relative; overflow: hidden; border: 1px solid var(--paper-rule); border-radius: 0; background: var(--paper-raised); }
 .feature-media-item > a { display: block; color: inherit; }
 .feature-media-item > a, .feature-media-item > video { width: 100%; aspect-ratio: 4 / 3; }
@@ -496,7 +495,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .feature-media-delete { position: absolute; top: 5px; right: 5px; width: 22px; height: 22px; margin: 0 !important; padding: 0 !important; border: 1px solid rgb(20 20 19 / 10%); border-radius: 0 !important; display: grid; place-items: center; color: var(--paper-muted) !important; background: rgb(248 246 241 / 90%) !important; }
 .feature-media-delete:hover { color: var(--paper-ink) !important; background: var(--paper-raised) !important; }
 .feature-media-delete:disabled { opacity: .55; }
-.feature-card-media-error { margin: -6px 16px 12px; color: var(--paper-danger); font-size: 11px; font-weight: 600; line-height: 1.5; }
 .feature-media-more { grid-column: 1 / -1; color: var(--paper-muted); font-size: 11px; text-align: center; padding: 3px 0; }
 .feature-media-manager { margin-top: 16px; padding-top: 15px; border-top: 1px solid var(--paper-rule); }
 .feature-media-manager > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

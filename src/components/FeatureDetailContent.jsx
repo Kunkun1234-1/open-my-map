@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { featureDetailCanvasCardStyle, getFeatureDetailBlocks, getFeatureDetailCanvasCards, hasFeatureDetailCanvas } from '../../shared/feature-details.js';
+import { featureDetailCanvasCardStyle, featureDetailImageStyle, featureDetailTextStyle, getFeatureDetailBlocks, getFeatureDetailCanvasCards, hasFeatureDetailCanvas } from '../../shared/feature-details.js';
 import FeatureMediaGallery from './FeatureMediaGallery.jsx';
 import './feature-detail-content.css';
 
@@ -34,17 +34,67 @@ function imageWidth(value) {
   return Number.isInteger(width) && width >= 25 && width <= 100 ? width : 100;
 }
 
-export default function FeatureDetailContent({ feature, lang = 'zh', compact = false }) {
+// Fit the visible composition into the preview body without changing the saved layout.
+function FittedPreviewCanvas({ children }) {
+  const frameRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    const canvas = frame.firstElementChild;
+    const body = frame.closest('.story-preview-body');
+    const content = frame.parentElement;
+    const items = Array.from(canvas.querySelectorAll('.feature-detail-canvas-card > :is(p, figure)'));
+    const measure = () => {
+      const origin = canvas.getBoundingClientRect();
+      if (!origin.width || !body.clientHeight) return;
+      const previousScale = Number(frame.style.getPropertyValue('--preview-scale')) || 1;
+      const bounds = items.map((item) => {
+        if (item.tagName !== 'P') return item.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(item);
+        return range.getBoundingClientRect();
+      }).filter((rect) => rect.width && rect.height);
+      const left = bounds.length ? Math.floor(Math.min(...bounds.map((rect) => (rect.left - origin.left) / previousScale))) : 0;
+      const top = bounds.length ? Math.floor(Math.min(...bounds.map((rect) => (rect.top - origin.top) / previousScale))) : 0;
+      const right = bounds.length ? Math.ceil(Math.max(...bounds.map((rect) => (rect.right - origin.left) / previousScale))) : 0;
+      const bottom = bounds.length ? Math.ceil(Math.max(...bounds.map((rect) => (rect.bottom - origin.top) / previousScale))) : 0;
+      const width = right - left;
+      const height = bottom - top;
+      const padding = getComputedStyle(content);
+      const availableWidth = content.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
+      const availableHeight = body.clientHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom);
+      // Long text keeps its reading size and scrolls inside the card.
+      const heightScale = availableHeight / (height || 1);
+      const scale = Math.min(1.5, availableWidth / (width || 1),
+        items.some((item) => item.tagName === 'P') ? Math.max(1, heightScale) : Math.max(0.01, heightScale));
+      frame.style.setProperty('--preview-scale', String(scale));
+      frame.style.setProperty('--preview-left', `${-left}px`);
+      frame.style.setProperty('--preview-top', `${-top}px`);
+      frame.style.setProperty('--preview-width', `${width * scale}px`);
+      frame.style.setProperty('--preview-height', `${height * scale}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(canvas);
+    observer.observe(body);
+    items.forEach((item) => observer.observe(item));
+    document.fonts?.addEventListener('loadingdone', measure);
+    return () => {
+      observer.disconnect();
+      document.fonts?.removeEventListener('loadingdone', measure);
+    };
+  }, [children]);
+
+  return <div ref={frameRef} className="feature-detail-preview-frame">{children}</div>;
+}
+
+export default function FeatureDetailContent({ feature, lang = 'zh', compact = false, fitCanvas = false }) {
   const text = (zh, en) => lang === 'en' ? en : zh;
   const blocks = useMemo(() => getFeatureDetailBlocks(feature), [feature]);
   const canvasCards = useMemo(() => hasFeatureDetailCanvas(blocks) ? getFeatureDetailCanvasCards(blocks) : null, [blocks]);
   const attachments = useMemo(() => attachmentMap(feature), [feature]);
   const images = useMemo(() => detailImages(blocks, attachments), [attachments, blocks]);
-  const placedImageIds = useMemo(() => new Set(blocks.flatMap((block) => block.type === 'images'
-    ? block.images.map((image) => Number(image.attachmentId))
-    : [])), [blocks]);
-  const unplacedAttachments = useMemo(() => (feature.attachments || [])
-    .filter((attachment) => !placedImageIds.has(Number(attachment.id))), [feature.attachments, placedImageIds]);
+  const otherMedia = useMemo(() => (feature.attachments || []).filter((item) => item.kind !== 'image'), [feature.attachments]);
   const imagesRef = useRef(images);
   imagesRef.current = images;
   const triggerRef = useRef(null);
@@ -115,7 +165,7 @@ export default function FeatureDetailContent({ feature, lang = 'zh', compact = f
       triggerRef.current = event.currentTarget;
       setActiveImageKey(image.key);
     }}>
-      <img src={attachment.url} alt={alt} loading="lazy" decoding="async" onError={() => setFailedImageIds((current) => new Set(current).add(Number(attachment.id)))} />
+      <img src={attachment.url} alt={alt} style={featureDetailImageStyle(image)} loading={canvas && fitCanvas ? 'eager' : 'lazy'} decoding="async" onError={() => setFailedImageIds((current) => new Set(current).add(Number(attachment.id)))} />
     </button>;
     return <figure key={image.key}>
       {canvas ? <>
@@ -128,20 +178,22 @@ export default function FeatureDetailContent({ feature, lang = 'zh', compact = f
     </figure>;
   };
 
+  const canvas = canvasCards && <div className="feature-detail-canvas" aria-label={text('详情图文', 'Story layout')}>
+    {canvasCards.map((card) => {
+      const { block, content, key, position } = card;
+      const attachment = attachments.get(Number(content.attachmentId));
+      const child = block.type === 'text' ? (block.text ? <p className="feature-detail-text" style={featureDetailTextStyle(block)}>{formattedText(block)}</p> : null)
+        : attachment?.kind === 'image' && !failedImageIds.has(Number(attachment.id)) ? renderPhoto({ ...content, key, attachment }, true) : null;
+      return child ? <div className={`feature-detail-canvas-card is-${block.type}`} data-canvas-card={key}
+        key={key} style={featureDetailCanvasCardStyle(position)}>{child}</div> : null;
+    })}
+  </div>;
+
   return <>
     {blocks.length ? <div className={`feature-detail-content${compact ? ' compact' : ''}`}>
-      {canvasCards ? <div className="feature-detail-canvas" aria-label={text('详情图文', 'Story layout')}>
-        {canvasCards.map((card) => {
-          const { block, content, key, position } = card;
-          const attachment = attachments.get(Number(content.attachmentId));
-          const child = block.type === 'text' ? (block.text ? <p className="feature-detail-text">{formattedText(block)}</p> : null)
-            : attachment?.kind === 'image' && !failedImageIds.has(Number(attachment.id)) ? renderPhoto({ ...content, key, attachment }, true) : null;
-          return child ? <div className={`feature-detail-canvas-card is-${block.type}`} data-canvas-card={key}
-            key={key} style={featureDetailCanvasCardStyle(position)}>{child}</div> : null;
-        })}
-      </div> : blocks.map((block) => {
+      {canvas ? (fitCanvas ? <FittedPreviewCanvas>{canvas}</FittedPreviewCanvas> : canvas) : blocks.map((block) => {
         if (block.type === 'text') {
-          return block.text ? <p className="feature-detail-text" key={block.id}>{formattedText(block)}</p> : null;
+          return block.text ? <p className="feature-detail-text" key={block.id} style={featureDetailTextStyle(block)}>{formattedText(block)}</p> : null;
         }
         const blockImages = block.images.map((image, index) => ({
           ...image,
@@ -170,6 +222,6 @@ export default function FeatureDetailContent({ feature, lang = 'zh', compact = f
         </div>, document.body,
       ) : null}
     </div> : null}
-    {unplacedAttachments.length ? <FeatureMediaGallery attachments={unplacedAttachments} featureName={feature.name} compact={compact} /> : null}
+    {otherMedia.length ? <FeatureMediaGallery attachments={otherMedia} featureName={feature.name} compact={compact} /> : null}
   </>;
 }

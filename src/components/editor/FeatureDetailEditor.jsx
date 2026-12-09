@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { Bold, Ellipsis, Images, Italic, LayoutTemplate, LoaderCircle, Plus, Trash2, Underline, Upload, X } from 'lucide-react';
-import { getFeatureDetailBlocks, getFeatureDetailCanvasCards, hasFeatureDetailCanvas } from '../../../shared/feature-details.js';
+import { AlignCenter, AlignLeft, AlignRight, Bold, BringToFront, ChevronDown, Ellipsis, ImagePlus, Images, Italic, LayoutTemplate, LoaderCircle, Magnet, MapPin, SendToBack, Trash2, Type, Underline, X } from 'lucide-react';
+import { detailFontSizes, featureDetailFontSize, featureDetailTextStyle, featureDetailImageStyle, getFeatureDetailBlocks, getFeatureDetailCanvasCards, removeDetailCard, hasFeatureDetailCanvas } from '../../../shared/feature-details.js';
 import FeatureDetailCanvasCard from './FeatureDetailCanvasCard.jsx';
 import './feature-detail-editor.css';
 
@@ -12,9 +12,8 @@ const TEXT_DRAG_TYPE = 'application/x-open-my-map-detail-text';
 const CONTENT_EDGES = ['top', 'right', 'bottom', 'left'];
 const makeId = () => `detail-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 const newText = (text = '', runs) => ({ id: makeId(), type: 'text', text, ...(runs?.length ? { runs } : {}) });
-const newImage = (attachmentId, caption = '', width) => ({
-  id: makeId(), type: 'images', images: [{ attachmentId: Number(attachmentId), caption, ...(width && width !== 100 ? { width } : {}) }],
-});
+const imageBlock = (image) => ({ id: makeId(), type: 'images', images: [image] });
+const newImage = (attachmentId) => imageBlock({ attachmentId: Number(attachmentId), caption: '' });
 const clampWidth = (value) => Math.max(25, Math.min(100, Math.round(Number(value) || 100)));
 
 function runFlags(run) { return `${run.bold ? 1 : 0}${run.italic ? 1 : 0}${run.underline ? 1 : 0}`; }
@@ -152,10 +151,18 @@ const DirectTextEditor = forwardRef(function DirectTextEditor({ block, label, pl
   };
 
   useImperativeHandle(ref, () => ({
+    focusAt(x, y) {
+      const root = rootRef.current;
+      const offset = textOffsetAtPoint(root, x, y);
+      root.focus({ preventScroll: true });
+      restoreSelection(root, offset, offset);
+      reportSelection();
+    },
     applyFormat(flag) {
       const root = rootRef.current;
-      const range = selectionOffsets(root) || lastSelectionRef.current;
-      if (!range || range.start === range.end) return;
+      const selection = selectionOffsets(root) || lastSelectionRef.current;
+      const range = selection.start !== selection.end ? selection : { start: 0, end: block.text.length };
+      if (!range.end) return;
       const nextRuns = formatRuns(readEditorRuns(root), range.start, range.end, flag);
       lastSignatureRef.current = '';
       onChange({ ...block, text: nextRuns.map((run) => run.text).join(''), runs: nextRuns });
@@ -163,7 +170,7 @@ const DirectTextEditor = forwardRef(function DirectTextEditor({ block, label, pl
     },
   }));
 
-  return <p ref={rootRef} className="feature-detail-text feature-detail-text-editor" contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label={label} data-placeholder={placeholder} data-text-editor={block.id}
+  return <p ref={rootRef} style={featureDetailTextStyle(block)} className="feature-detail-text feature-detail-text-editor" contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label={label} data-placeholder={placeholder} data-text-editor={block.id}
     onFocus={reportSelection} onKeyUp={reportSelection} onMouseUp={reportSelection} onSelect={reportSelection} onDragEnd={onDragEnd}
     onPointerDown={(event) => {
       if (event.button !== 0) return;
@@ -248,7 +255,7 @@ function moveImageToIndex(items, blockId, imageIndex, insertionIndex) {
   const copy = [...items];
   copy[sourceIndex] = { ...source, images: source.images.filter((_, index) => index !== imageIndex) };
   const target = Math.max(0, Math.min(copy.length, insertionIndex));
-  copy.splice(target, 0, newImage(image.attachmentId, image.caption, image.width));
+  copy.splice(target, 0, imageBlock(image));
   return copy;
 }
 
@@ -266,7 +273,7 @@ function moveTextToIndex(items, payload, insertionIndex) {
   if (remainingRuns.length) copy[sourceIndex] = { ...source, text: remainingRuns.map((run) => run.text).join(''), runs: remainingRuns };
   else copy.splice(sourceIndex, 1);
   const target = Math.max(0, Math.min(copy.length, insertionIndex - (!remainingRuns.length && sourceIndex < insertionIndex ? 1 : 0)));
-  copy.splice(target, 0, newText(selectedRuns.map((run) => run.text).join(''), selectedRuns));
+  copy.splice(target, 0, { ...newText(selectedRuns.map((run) => run.text).join(''), selectedRuns), size: source.size, align: source.align });
   return copy;
 }
 
@@ -301,7 +308,7 @@ function moveImageAtOffset(items, payload, target, offset) {
   const moved = moveImageToIndex(items, payload.blockId, payload.imageIndex, index + 1);
   if (moved === items || moved.length >= MAX_BLOCKS) return items;
   const runs = normalizedRuns(target);
-  const right = replaceRuns(newText(), sliceRuns(runs, offset, target.text.length));
+  const right = replaceRuns({ ...newText(), size: target.size, align: target.align }, sliceRuns(runs, offset, target.text.length));
   const nextIndex = moved.findIndex((block) => block.id === target.id);
   return moved.flatMap((block, position) => {
     if (position === nextIndex) return [replaceRuns(block, sliceRuns(runs, 0, offset))];
@@ -321,12 +328,12 @@ function cleanBlocks(blocks, openingBlocks, positions) {
       const start = value ? raw.indexOf(value) : 0;
       const cleanRuns = value ? sliceRuns(sourceRuns, start, start + value.length) : [];
       const canvas = positions?.get(block.id);
-      return [{ id: block.id, type: 'text', text: value, ...(cleanRuns.some((run) => run.bold || run.italic || run.underline) ? { runs: cleanRuns } : {}), ...(canvas ? { canvas } : {}) }];
+      return [{ id: block.id, type: 'text', text: value, size: block.size, align: block.align, ...(cleanRuns.some((run) => run.bold || run.italic || run.underline) ? { runs: cleanRuns } : {}), ...(canvas ? { canvas } : {}) }];
     }
     const images = block.images.slice(0, 2).map((image, index) => {
       const width = clampWidth(image.width);
       const canvas = positions?.get(`${block.id}:${index}`);
-      return { attachmentId: Number(image.attachmentId), caption: String(image.caption || '').trim(), ...(width !== 100 ? { width } : {}), ...(canvas ? { canvas } : {}) };
+      return { attachmentId: Number(image.attachmentId), caption: String(image.caption || '').trim(), aspect: image.aspect, fit: image.fit, ...(width !== 100 ? { width } : {}), ...(canvas ? { canvas } : {}) };
     });
     return images.length ? [{ id: block.id, type: 'images', images }] : [];
   });
@@ -338,18 +345,19 @@ function putCanvasPositions(items, positions) {
     : { ...item, images: item.images.map((image, index) => ({ ...image, canvas: positions.get(`${item.id}:${index}`) ?? image.canvas })) });
 }
 
-export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onSave, onUpload }) {
+export default function FeatureDetailEditor({ feature, lang = 'zh', compactTools = false, onClose, onSave, onUpload }) {
   const text = (zh, en) => lang === 'en' ? en : zh;
   const [name, setName] = useState(feature.name || '');
   const [blocks, setBlocks] = useState(() => getFeatureDetailBlocks(feature));
   const openingBlocks = useRef(blocks);
-  const [canvasMode, setCanvasMode] = useState(() => hasFeatureDetailCanvas(blocks));
+  const initialCanvasMode = useRef(!blocks.length || !Array.isArray(feature.detail_blocks) || hasFeatureDetailCanvas(blocks));
+  const [canvasMode, setCanvasMode] = useState(initialCanvasMode.current);
+  const [snapEnabled, setSnapEnabled] = useState(true);
   const photoRatios = useRef(new Map());
   const [attachments, setAttachments] = useState(feature.attachments || []);
   const [pairChoices, setPairChoices] = useState({});
   const [selectedBlockId, setSelectedBlockId] = useState(blocks[0]?.id || null);
-  const [selectedImageKey, setSelectedImageKey] = useState(null);
-  const [activeText, setActiveText] = useState({ id: null, start: 0, end: 0 });
+  const [selectedImageKey, setSelectedImageKey] = useState(blocks[0]?.type === 'images' ? `${blocks[0].id}:0` : null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
@@ -393,7 +401,9 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
   const placed = useMemo(() => new Set(blocks.flatMap((block) => block.type === 'images' ? block.images.map((image) => Number(image.attachmentId)) : [])), [blocks]);
   const unused = images.filter((item) => !placed.has(Number(item.id)));
   const selectedBlock = blocks.find((block) => block.id === selectedBlockId);
-  const canFormat = Boolean(activeText.id && activeText.end > activeText.start);
+  const selectedImageIndex = selectedBlock?.type === 'images'
+    ? selectedBlock.images.findIndex((_, index) => selectedImageKey === `${selectedBlock.id}:${index}`) : -1;
+  const selectedImage = selectedBlock?.images?.[selectedImageIndex];
   const canvasCards = canvasMode ? getFeatureDetailCanvasCards(blocks, photoRatios.current) : [];
 
   const update = (id, updater) => setBlocks((items) => items.map((item) => item.id === id ? updater(item) : item));
@@ -407,16 +417,19 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
       const positions = new Map(getFeatureDetailCanvasCards(blocks, photoRatios.current).map((card) => [card.key, card.position]));
       setBlocks((items) => putCanvasPositions(items, positions));
     }
-    setActiveText({ id: null, start: 0, end: 0 });
     setCanvasMode(useCanvas);
   };
-  const insertAtSelection = (item) => setBlocks((items) => {
-    if (items.length >= MAX_BLOCKS) return items;
-    const index = items.findIndex((block) => block.id === selectedBlockId);
-    const next = [...items]; next.splice(index < 0 ? items.length : index + 1, 0, item);
+  const insertAtSelection = (item) => {
+    if (blocks.length >= MAX_BLOCKS) return;
     setSelectedBlockId(item.id);
-    return next;
-  });
+    setSelectedImageKey(item.type === 'images' ? `${item.id}:0` : null);
+    setBlocks((items) => {
+      if (items.length >= MAX_BLOCKS) return items;
+      const index = items.findIndex((block) => block.id === selectedBlockId);
+      const at = index < 0 ? items.length : index + 1;
+      return [...items.slice(0, at), item, ...items.slice(at)];
+    });
+  };
 
   const addText = () => {
     const block = newText();
@@ -463,7 +476,7 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
     setBusy(true); setError(''); setNotice('');
     try {
       const updates = { name: name.trim() || text('无标题要素', 'Untitled feature') };
-      if (blocks !== openingBlocks.current || canvasMode !== hasFeatureDetailCanvas(openingBlocks.current)) {
+      if (blocks !== openingBlocks.current || canvasMode !== initialCanvasMode.current) {
         const positions = canvasMode ? new Map(canvasCards.map((card) => [card.key, card.position])) : null;
         updates.detail_blocks = cleanBlocks(blocks, openingBlocks.current, positions);
       }
@@ -528,7 +541,6 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
   const selectPhoto = (blockId, imageIndex) => {
     setSelectedBlockId(blockId);
     setSelectedImageKey(`${blockId}:${imageIndex}`);
-    setActiveText({ id: null, start: 0, end: 0 });
   };
 
   const selectCanvasCard = ({ block, imageIndex }) => {
@@ -537,7 +549,6 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
     } else {
       setSelectedBlockId(block.id);
       setSelectedImageKey(null);
-      if (activeText.id !== block.id) setActiveText({ id: null, start: 0, end: 0 });
     }
   };
 
@@ -548,16 +559,21 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
     setBlocks((items) => putCanvasPositions(items, positions));
   };
 
+  const changeLayer = (front) => {
+    const key = selectedImageKey || selectedBlockId;
+    const ordered = [...canvasCards].sort((a, b) => (a.position.z || 0) - (b.position.z || 0));
+    const card = ordered.find((item) => item.key === key);
+    if (!card) return;
+    const rest = ordered.filter((item) => item !== card);
+    const layers = front ? [...rest, card] : [card, ...rest];
+    const positions = new Map(layers.map((item, z) => [item.key, { ...item.position, z }]));
+    setBlocks((items) => putCanvasPositions(items, positions));
+  };
+
   const deleteSelection = () => {
-    const photo = canvasMode && canvasCards.find((card) => card.key === selectedImageKey);
-    setBlocks((items) => items.flatMap((item) => {
-      if (item.id !== selectedBlockId) return [item];
-      if (!photo || item.images.length === 1) return [];
-      return [{ ...item, images: item.images.filter((_, index) => index !== photo.imageIndex) }];
-    }));
+    setBlocks((items) => removeDetailCard(items, selectedBlockId, selectedImage ? selectedImageIndex : undefined));
     setSelectedBlockId(null);
     setSelectedImageKey(null);
-    setActiveText({ id: null, start: 0, end: 0 });
   };
 
   const startBlockDrag = (event, id, imageIndex) => {
@@ -645,7 +661,9 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
     <span>{text('放到这里', 'Drop here')}</span>
   </div>;
 
-  const renderPhotoLayout = (block) => {
+  const photoLayoutTools = !canvasMode && selectedBlock?.type === 'images' ? renderPhotoLayout(selectedBlock) : null;
+
+  function renderPhotoLayout(block) {
     const pairOptions = [
       ...unused.map((item) => ({ value: `attachment:${item.id}`, label: item.original_name })),
       ...blocks.filter((item) => item.id !== block.id && item.type === 'images' && item.images.length === 1).map((item) => ({
@@ -676,9 +694,9 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
             {pairOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
           <button type="button" disabled={!pairChoices[block.id]} onClick={addPair}><Images size={14} />{text('并排', 'Pair')}</button>
-        </> : <button type="button" disabled={blocks.length >= MAX_BLOCKS} onClick={() => setBlocks((items) => items.flatMap((item) => item.id === block.id ? item.images.map((image) => newImage(image.attachmentId, image.caption, image.width)) : [item]))}>{text('拆成单图', 'Split photos')}</button>}
+        </> : <button type="button" disabled={blocks.length >= MAX_BLOCKS} onClick={() => setBlocks((items) => items.flatMap((item) => item.id === block.id ? item.images.map(imageBlock) : [item]))}>{text('拆成单图', 'Split photos')}</button>}
     </div>;
-  };
+  }
 
   const renderImageBlock = (block) => <div className={`feature-detail-images count-${block.images.length}`}>
     {block.images.map((image, imageIndex) => {
@@ -698,7 +716,7 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
               const step = event.key === 'ArrowLeft' ? -5 : 5;
               updateImage(block.id, imageIndex, { width: clampWidth(width + step) });
             }}>
-            {attachment ? <img src={attachment.url} alt={attachment.original_name} data-detail-photo={key} draggable
+            {attachment ? <img style={featureDetailImageStyle(image)} src={attachment.url} alt={attachment.original_name} data-detail-photo={key} draggable
               onPointerDown={(event) => {
                 if (event.pointerType !== 'mouse' && selected) startBlockDrag(event, block.id, imageIndex);
               }}
@@ -725,7 +743,7 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
   const renderTextEditor = (block, index) => <DirectTextEditor
     ref={(editor) => { if (editor) textEditorRefs.current.set(block.id, editor); else textEditorRefs.current.delete(block.id); }} block={block}
     label={text(`第 ${index + 1} 段文字`, `Text paragraph ${index + 1}`)} placeholder={text('在这里输入正文…', 'Type your text here…')}
-    onSelection={(id, range) => { setSelectedBlockId(id); setSelectedImageKey(null); setActiveText({ id, ...range }); }}
+    onSelection={(id) => { setSelectedBlockId(id); setSelectedImageKey(null); }}
     onTextDrag={(payload) => setDragging({ kind: 'text', id: payload.blockId })}
     onDragEnd={clearDrag} onDropAtText={dropAtText} onPointerDrop={dropSelectedText}
     onChange={(next) => update(block.id, () => next)} />;
@@ -735,7 +753,7 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
     const attachment = imagesById.get(Number(image.attachmentId));
     return <figure>
       <div className="feature-detail-canvas-photo">
-        {attachment ? <img src={attachment.url} alt={attachment.original_name} draggable={false}
+        {attachment ? <img style={featureDetailImageStyle(image)} src={attachment.url} alt={attachment.original_name} draggable={false}
           onLoad={(event) => rememberPhotoSize(key, event.currentTarget)} /> : <div className="feature-detail-missing">{text('照片已不存在', 'Photo unavailable')}</div>}
         {resizeEdges}
       </div>
@@ -747,7 +765,33 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
     </figure>;
   };
 
-  return <section ref={dialogRef} className="feature-detail-editor" role="dialog" aria-modal="true" aria-label={text('编辑详情', 'Edit details')}
+  const alignmentTools = selectedBlock?.type === 'text' && (
+    <div className="detail-format-group">
+      {[[AlignLeft, 'left', text('文字左对齐', 'Align left')], [AlignCenter, 'center', text('文字居中', 'Align center')], [AlignRight, 'right', text('文字右对齐', 'Align right')]].map(([Icon, align, label]) =>
+        <button type="button" key={align} aria-label={label} title={label} aria-pressed={(selectedBlock.align || 'left') === align}
+          onClick={() => update(selectedBlock.id, (block) => ({ ...block, align }))}><Icon size={15} /></button>)}
+    </div>
+  );
+  const layerTools = selectedBlock && canvasMode && canvasCards.length > 1 && (
+    <div className="detail-layer-tools">
+      <button type="button" aria-label={text('置于顶层', 'Bring to front')} title={text('置于顶层', 'Bring to front')} onClick={() => changeLayer(true)}><BringToFront size={15} />{text('置于顶层', 'Bring to front')}</button>
+      <button type="button" aria-label={text('置于底层', 'Send to back')} title={text('置于底层', 'Send to back')} onClick={() => changeLayer(false)}><SendToBack size={15} />{text('置于底层', 'Send to back')}</button>
+    </div>
+  );
+  const layoutTools = <>
+    <label className="feature-detail-tool feature-detail-native-tool detail-layout-control" title={text('切换排版', 'Change layout')}>
+      <LayoutTemplate size={16} aria-hidden="true" /><span aria-hidden="true">{canvasMode ? text('自由画布', 'Canvas') : text('正文排版', 'Document')}</span><ChevronDown size={12} />
+      <select aria-label={text('详情排版', 'Detail layout')} value={canvasMode ? 'canvas' : 'document'} onChange={(event) => switchLayout(event.currentTarget.value === 'canvas')}>
+        <option value="document">{text('正文排版', 'Document')}</option>
+        <option value="canvas">{text('自由画布', 'Free canvas')}</option>
+      </select>
+    </label>
+    {canvasMode ? <button type="button" className="feature-detail-tool detail-snap" aria-label={text('对齐吸附', 'Snap to guides')}
+      aria-pressed={snapEnabled} title={text('对齐吸附（按住 Alt 临时关闭）', 'Snap to guides (hold Alt to bypass)')}
+      onClick={() => setSnapEnabled((enabled) => !enabled)}><Magnet size={15} /><span>{text('吸附', 'Snap')}</span></button> : null}
+  </>;
+
+  return <div className="feature-detail-backdrop"><section ref={dialogRef} className="feature-detail-editor" role="dialog" aria-modal="true" aria-label={text('编辑详情', 'Edit details')}
       onPointerDownCapture={(event) => {
         const menu = moreRef.current;
         if (menu?.open && !menu.contains(event.target)) menu.open = false;
@@ -789,63 +833,85 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
         }
       }}>
       <header className="feature-detail-editor-header">
-        <div className="feature-detail-toolbar" role="group" aria-label={text('详情工具', 'Detail tools')} inert={busy || uploading ? true : undefined}>
-          <button className="feature-detail-tool" type="button" disabled={blocks.length >= MAX_BLOCKS} onClick={addText}
-            aria-label={text('文字', 'Text')} title={text('添加文字', 'Add text')}><Plus size={17} /><span>{text('文字', 'Text')}</span></button>
-          <label className="feature-detail-tool feature-detail-native-tool" title={text('上传照片', 'Upload photos')}>
-            <Upload size={16} aria-hidden="true" /><span aria-hidden="true">{text('照片', 'Photo')}</span>
-            <input type="file" aria-label={text('上传照片', 'Upload photos')} disabled={busy || uploading}
-              accept={PHOTO_FORMATS.join(',')} multiple
-              onClick={() => {
-                setError('');
-                setNotice(text('请选择照片，也可把文件拖入详情。', 'Choose a photo or drop a file into the details.'));
-              }}
-              onCancel={() => setNotice('')}
-              onChange={(event) => {
-                const files = Array.from(event.currentTarget.files);
-                event.currentTarget.value = '';
-                upload(files);
-              }} />
-          </label>
-          <label className="feature-detail-tool feature-detail-native-tool" title={text('切换排版', 'Change layout')}>
-            <LayoutTemplate size={16} aria-hidden="true" /><span aria-hidden="true">{canvasMode ? text('自由画布', 'Canvas') : text('正文排版', 'Document')}</span>
-            <select aria-label={text('详情排版', 'Detail layout')} value={canvasMode ? 'canvas' : 'document'} onChange={(event) => switchLayout(event.currentTarget.value === 'canvas')}>
-              <option value="document">{text('正文排版', 'Document')}</option>
-              <option value="canvas">{text('自由画布', 'Free canvas')}</option>
-            </select>
-          </label>
-          <details className="feature-detail-more" ref={moreRef}>
-            <summary className="feature-detail-tool" aria-label={text('更多工具', 'More tools')} title={text('更多工具', 'More tools')}><Ellipsis size={18} /></summary>
-            <div className="feature-detail-menu">
-              <div className="feature-detail-menu-actions">
-                <button type="button" disabled={!canFormat} onClick={() => textEditorRefs.current.get(activeText.id)?.applyFormat('bold')} aria-label={text('加粗选中文字', 'Bold selected text')} title={text('加粗', 'Bold')}><Bold size={16} /></button>
-                <button type="button" disabled={!canFormat} onClick={() => textEditorRefs.current.get(activeText.id)?.applyFormat('italic')} aria-label={text('倾斜选中文字', 'Italicize selected text')} title={text('斜体', 'Italic')}><Italic size={16} /></button>
-                <button type="button" disabled={!canFormat} onClick={() => textEditorRefs.current.get(activeText.id)?.applyFormat('underline')} aria-label={text('给选中文字加下划线', 'Underline selected text')} title={text('下划线', 'Underline')}><Underline size={16} /></button>
-                <button type="button" disabled={!selectedBlock} onClick={() => { deleteSelection(); moreRef.current.open = false; }}
-                  aria-label={text('删除选中内容', 'Delete selected content')} title={text('删除选中内容', 'Delete selected content')}><Trash2 size={16} /></button>
-              </div>
-              {unused.length ? <select value="" disabled={blocks.length >= MAX_BLOCKS} aria-label={text('插入已有照片', 'Insert an existing photo')}
-                onChange={(event) => {
-                  if (event.currentTarget.value) insertAtSelection(newImage(event.currentTarget.value));
-                  moreRef.current.open = false;
-                }}>
-                <option value="">{text('插入已有照片', 'Insert an existing photo')}</option>
-                {unused.map((item) => <option key={item.id} value={item.id}>{item.original_name}</option>)}
-              </select> : null}
-              {!canvasMode && selectedBlock?.type === 'images' ? renderPhotoLayout(selectedBlock) : null}
-            </div>
-          </details>
+        <div className="feature-detail-heading">
+          <span className="feature-detail-kicker"><MapPin size={13} />{text('要素详情', 'Feature details')}</span>
+          <input className="feature-detail-document-title" value={name} maxLength="180" aria-label={text('名称', 'Name')}
+            placeholder={text('无标题要素', 'Untitled feature')} disabled={busy || uploading} onChange={(event) => setName(event.currentTarget.value)} />
         </div>
-        <input className="feature-detail-document-title" value={name} maxLength="180" aria-label={text('名称', 'Name')}
-          placeholder={text('无标题要素', 'Untitled feature')} disabled={busy || uploading} onChange={(event) => setName(event.currentTarget.value)} />
         <div className="feature-detail-header-actions">
           <button type="button" className="primary-button feature-detail-save" onClick={save} disabled={busy || uploading} aria-label={text('保存详情', 'Save details')}>
             {busy ? <LoaderCircle size={15} className="feature-detail-spin" /> : null}{busy ? text('保存中', 'Saving') : text('保存', 'Save')}
           </button>
           <button ref={closeRef} className="feature-detail-tool" type="button" onClick={onClose} disabled={busy || uploading}
-            aria-label={text('关闭', 'Close')} title={text('关闭', 'Close')}><X size={20} /></button>
+            aria-label={text('关闭', 'Close')} title={text('关闭', 'Close')}><X size={18} /></button>
         </div>
       </header>
+      <div className="feature-detail-toolbar" role="group" aria-label={text('详情工具', 'Detail tools')} inert={busy || uploading ? true : undefined}>
+        <button className="feature-detail-tool detail-insert-tool" type="button" disabled={blocks.length >= MAX_BLOCKS} onClick={addText}
+          aria-label={text('文字', 'Text')} title={text('添加文字', 'Add text')}><Type size={17} /><span>{text('文字', 'Text')}</span></button>
+        <label className="feature-detail-tool feature-detail-native-tool detail-insert-tool" title={text('上传照片', 'Upload photos')}>
+          <ImagePlus size={16} aria-hidden="true" /><span aria-hidden="true">{text('照片', 'Photo')}</span>
+          <input type="file" aria-label={text('上传照片', 'Upload photos')} disabled={busy || uploading}
+            accept={PHOTO_FORMATS.join(',')} multiple
+            onClick={() => { setError(''); setNotice(''); }}
+            onChange={(event) => {
+              const files = Array.from(event.currentTarget.files);
+              event.currentTarget.value = '';
+              upload(files);
+            }} />
+        </label>
+
+        {selectedBlock && <div className="feature-detail-format-controls" role="group"
+          aria-label={selectedImage ? text('照片格式', 'Photo format') : text('文字格式', 'Text format')}>
+          {selectedBlock?.type === 'text' ? <>
+            <select aria-label={text('字号', 'Font size')} title={text('字号', 'Font size')} value={featureDetailFontSize(selectedBlock.size)}
+              onChange={(event) => {
+                const size = Number(event.currentTarget.value);
+                update(selectedBlock.id, (block) => ({ ...block, size }));
+              }}>
+              {detailFontSizes.map((size) => <option key={size} value={size}>{size}</option>)}
+            </select>
+            <div className="detail-format-group">
+              {[[Bold, 'bold', text('加粗', 'Bold')], [Italic, 'italic', text('斜体', 'Italic')], [Underline, 'underline', text('下划线', 'Underline')]].map(([Icon, flag, label]) =>
+                <button type="button" key={flag} aria-label={label} title={label} disabled={!selectedBlock.text} onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => textEditorRefs.current.get(selectedBlock.id)?.applyFormat(flag)}><Icon size={15} /></button>)}
+            </div>
+            {!compactTools && alignmentTools}
+          </> : selectedImage ? <>
+            <select aria-label={text('照片比例', 'Photo aspect ratio')} value={selectedImage.aspect || (selectedBlock.images.length === 2 && !canvasMode ? '' : 'original')}
+              onChange={(event) => updateImage(selectedBlock.id, selectedImageIndex, { aspect: event.target.value })}>
+              {!selectedImage.aspect && selectedBlock.images.length === 2 && !canvasMode ? <option value="">{text('自动比例', 'Auto aspect')}</option> : null}
+              <option value="original">{text('原图比例', 'Original aspect')}</option><option value="square">1 ∶ 1</option>
+              <option value="landscape">4 ∶ 3</option><option value="portrait">3 ∶ 4</option>
+            </select>
+            {selectedImage.aspect && selectedImage.aspect !== 'original' ? <select aria-label={text('填充方式', 'Image fit')} value={selectedImage.fit || 'cover'}
+              onChange={(event) => updateImage(selectedBlock.id, selectedImageIndex, { fit: event.target.value })}>
+              <option value="cover">{text('裁切填满', 'Crop to fill')}</option><option value="contain">{text('完整显示', 'Fit inside')}</option>
+            </select> : null}
+          </> : null}
+          <div className="detail-format-group">
+            <button type="button" aria-label={text('删除选中内容', 'Delete selected content')} title={text('删除选中内容', 'Delete selected content')} onClick={deleteSelection}><Trash2 size={15} /></button>
+          </div>
+        </div>}
+        {!compactTools && layoutTools}
+        {compactTools || layerTools || unused.length || photoLayoutTools ? <details className="feature-detail-more" ref={moreRef}>
+          <summary className="feature-detail-tool" aria-label={text('更多工具', 'More tools')} title={text('更多工具', 'More tools')}><Ellipsis size={18} /></summary>
+          <div className="feature-detail-menu">
+            {compactTools && layoutTools}
+            {compactTools && alignmentTools}
+            {layerTools}
+            {unused.length ? <select value="" disabled={blocks.length >= MAX_BLOCKS} aria-label={text('插入已有照片', 'Insert an existing photo')}
+              onChange={(event) => {
+                if (event.currentTarget.value) insertAtSelection(newImage(event.currentTarget.value));
+                moreRef.current.open = false;
+              }}>
+              <option value="">{text('插入已有照片', 'Insert an existing photo')}</option>
+              {unused.map((item) => <option key={item.id} value={item.id}>{item.original_name}</option>)}
+            </select> : null}
+            {photoLayoutTools}
+          </div>
+        </details> : null}
+      </div>
       <span className={`feature-detail-feedback${error ? ' is-error' : ''}`} role={error ? 'alert' : 'status'}>{error || notice || (uploading
         ? text('照片正在上传…', 'Uploading photos…') : '')}</span>
       <section className="feature-detail-word-panel" aria-busy={busy || uploading} inert={busy || uploading ? true : undefined}>
@@ -854,12 +920,13 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
             {canvasCards.map((card, index) => {
               const isText = card.block.type === 'text';
               const selected = isText ? selectedBlockId === card.block.id : selectedImageKey === card.key;
-              return <FeatureDetailCanvasCard key={card.key} card={card} selected={selected} onSelect={selectCanvasCard} onCommit={moveCanvasCard}
+              return <FeatureDetailCanvasCard key={card.key} card={card} selected={selected} snapEnabled={snapEnabled} onSelect={selectCanvasCard} onCommit={moveCanvasCard}
+                onClickText={(x, y) => textEditorRefs.current.get(card.block.id)?.focusAt(x, y)}
                 label={isText ? text('文字框', 'Text box') : text('照片', 'Photo')}>
                 {isText ? renderTextEditor(card.block, index) : (resizeEdges) => renderCanvasPhoto(card, selected, resizeEdges)}
               </FeatureDetailCanvasCard>;
             })}
-            {!blocks.length ? <button type="button" className="feature-detail-empty-document" onClick={addText}>{text('开始输入…', 'Start typing…')}</button> : null}
+            {!blocks.length ? <button type="button" className="feature-detail-empty-document" onClick={addText}>{text('添加第一个文字框', 'Add your first text box')}</button> : null}
             <span className="feature-detail-canvas-guide is-vertical" aria-hidden="true" />
             <span className="feature-detail-canvas-guide is-horizontal" aria-hidden="true" />
           </div> : <div className="feature-detail-document-content">
@@ -880,9 +947,9 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', onClose, onS
                   onPointerMove={moveBlockDrag} onPointerUp={endBlockDrag} onPointerCancel={endBlockDrag} />)}
               </> : renderImageBlock(block)}
             </div>).flatMap((item, index) => [item, renderDropZone(index + 1)])}
-            {!blocks.length ? <button type="button" className="feature-detail-empty-document" onClick={addText}>{text('开始输入…', 'Start typing…')}</button> : null}
+            {!blocks.length ? <button type="button" className="feature-detail-empty-document" onClick={addText}>{text('添加第一个文字框', 'Add your first text box')}</button> : null}
           </div>}
         </article>
       </section>
-    </section>;
+    </section></div>;
 }

@@ -33,6 +33,38 @@ export function featureDetailCanvasCardStyle({ x, y, width, z }) {
   return { marginInlineStart: `${x / 10}cqw`, marginBlockStart: `${y / 10}cqw`, width: `${width / 10}cqw`, '--canvas-card-layer': z || 0 };
 }
 
+export const detailFontSizes = [10, 11.5, 12, 14, 16, 18, 20, 21, 24, 28, 32, 36, 48, 60, 72];
+const baseFontSize = 14;
+const legacyTextScale = { small: 0.82, body: 1, heading: 1.5 };
+const imageRatio = { square: 1, landscape: 4 / 3, portrait: 3 / 4 };
+
+export const detailTextOptions = { size: [...detailFontSizes, ...Object.keys(legacyTextScale)], align: ['left', 'center', 'right'] };
+export const detailImageOptions = { aspect: ['original', ...Object.keys(imageRatio)], fit: ['cover', 'contain'] };
+
+function textScale(size) {
+  return typeof size === 'number' ? size / baseFontSize : legacyTextScale[size] ?? 1;
+}
+
+export function featureDetailFontSize(size) {
+  return Math.round(baseFontSize * textScale(size) * 10) / 10;
+}
+
+export function featureDetailTextStyle(block) {
+  const scale = textScale(block.size);
+  return {
+    ...(scale !== 1 ? { fontSize: `calc(var(--detail-body-size, 14px) * ${scale})` } : {}),
+    ...(detailTextOptions.align.includes(block.align) ? { textAlign: block.align } : {}),
+  };
+}
+
+export function featureDetailImageStyle(image) {
+  const ratio = imageRatio[image.aspect];
+  // Omitting the aspect preserves the original layout of existing paired photos.
+  if (image.aspect === 'original') return { aspectRatio: 'auto', objectFit: 'contain' };
+  if (!ratio) return {};
+  return { aspectRatio: String(ratio), objectFit: image.fit === 'contain' ? 'contain' : 'cover', maxHeight: 'none' };
+}
+
 export function getFeatureDetailCanvasCards(blocks, photoRatios) {
   const rows = blocks.map((block) => block.type === 'text'
     ? [{ key: block.id, block, content: block }]
@@ -40,11 +72,13 @@ export function getFeatureDetailCanvasCards(blocks, photoRatios) {
 
   const cardHeight = ({ content, block, key }, width) => {
     if (block.type === 'text') {
-      const charsPerLine = Math.max(1, Math.floor((width - 34) / 34));
+      const scale = textScale(content.size);
+      const charsPerLine = Math.max(1, Math.floor((width - 34) / (34 * scale)));
       const lines = content.text.split('\n').reduce((count, line) => count + Math.max(1, Math.ceil(line.length / charsPerLine)), 0);
-      return 34 + 49 * lines;
+      return 34 + 49 * scale * lines;
     }
-    const imageHeight = Math.min(950, width * (photoRatios?.get(key) || 0.75));
+    const ratio = imageRatio[content.aspect];
+    const imageHeight = ratio ? width / ratio : Math.min(950, width * (photoRatios?.get(key) || 0.75));
     const captionHeight = content.caption ? 27 * Math.ceil(content.caption.length / Math.max(1, Math.floor(width / 27))) + 12 : 0;
     return imageHeight + captionHeight;
   };
@@ -67,5 +101,28 @@ export function getFeatureDetailCanvasCards(blocks, photoRatios) {
     });
     nextY = rowBottom;
     return cards;
+  });
+}
+
+export function getFeatureDetailPhotos(feature) {
+  const blocks = getFeatureDetailBlocks(feature);
+  const attachments = new Map((feature.attachments ?? []).map((item) => [Number(item.id), item]));
+  const cards = getFeatureDetailCanvasCards(blocks).filter((card) => card.block.type === 'images');
+  if (hasFeatureDetailCanvas(blocks)) {
+    cards.sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
+  }
+  return cards.flatMap(({ key, block, content, imageIndex }) => {
+    const attachment = attachments.get(Number(content.attachmentId));
+    return attachment?.kind === 'image'
+      ? [{ ...attachment, placementKey: key, blockId: block.id, imageIndex, imageFormat: content }] : [];
+  });
+}
+
+export function removeDetailCard(blocks, blockId, imageIndex) {
+  return blocks.flatMap((block) => {
+    if (block.id !== blockId) return [block];
+    if (block.type === 'text' || imageIndex == null) return [];
+    const images = block.images.filter((_, index) => index !== imageIndex);
+    return images.length ? [{ ...block, images }] : [];
   });
 }

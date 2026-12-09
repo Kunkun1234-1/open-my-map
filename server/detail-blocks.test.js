@@ -3,14 +3,43 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { detailFontSizes, featureDetailFontSize, featureDetailTextStyle, featureDetailImageStyle, getFeatureDetailCanvasCards, getFeatureDetailPhotos, removeDetailCard } from '../shared/feature-details.js';
 
 const repoDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+test('numeric font sizes retain legacy rendering and reserve space for larger text', () => {
+  assert.equal(featureDetailFontSize('small'), 11.5);
+  assert.equal(featureDetailFontSize(undefined), 14);
+  assert.deepEqual(featureDetailTextStyle({ size: 'heading' }), featureDetailTextStyle({ size: 21 }));
+  assert.deepEqual(featureDetailTextStyle({ size: 'body' }), featureDetailTextStyle({ size: 14 }));
+  const blocks = [{ id: 'first', type: 'text', text: 'Hello' }, { id: 'next', type: 'text', text: 'Next' }];
+  let bottom = 0;
+  for (const size of detailFontSizes) {
+    assert.equal(featureDetailFontSize(size), size);
+    const [, next] = getFeatureDetailCanvasCards([{ ...blocks[0], size }, blocks[1]]);
+    assert.ok(next.position.y > bottom);
+    bottom = next.position.y;
+  }
+});
+
+test('automatic layout makes room for a cropped portrait and a heading', () => {
+  const heading = { id: 'title', type: 'text', text: 'A short title', size: 'heading' };
+  const photo = { attachmentId: 1, caption: '', aspect: 'portrait' };
+  const blocks = [heading, { id: 'photo', type: 'images', images: [photo] }, { id: 'note', type: 'text', text: 'Next' }];
+  const [title, image, note] = getFeatureDetailCanvasCards(blocks, new Map([['photo:0', 0.5]]));
+  const [body, afterBody] = getFeatureDetailCanvasCards([{ ...heading, size: 'body' }, blocks[1]]);
+  assert.equal(title.position.y, body.position.y);
+  assert.ok(image.position.y > afterBody.position.y);
+  assert.ok(note.position.y >= image.position.y + image.position.width * 4 / 3);
+  assert.deepEqual(featureDetailImageStyle({}), {});
+  assert.deepEqual(featureDetailImageStyle({ aspect: 'original' }), { aspectRatio: 'auto', objectFit: 'contain' });
+});
 
 async function startServer(directory) {
   const probe = net.createServer();
@@ -64,7 +93,7 @@ function waitForMessage(socket, predicate) {
   });
 }
 
-test('feature detail blocks persist, validate, share, restore and prune deleted media', { timeout: 35_000 }, async () => {
+test('feature detail blocks persist, validate, share, restore and prune deleted media', { timeout: 35_000 }, async (t) => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'omm-detail-blocks-'));
   let server;
   let socket;
@@ -131,16 +160,16 @@ test('feature detail blocks persist, validate, share, restore and prune deleted 
     assert.equal(videoUpload.status, 201);
     const video = feature(videoUpload.value, featureId).attachments.find((attachment) => attachment.kind === 'video');
     const blocks = [
-      { id: 'paragraph_1', type: 'text', text: 'The street changed over time.', canvas: { x: 40, y: 60, width: 560, z: 2 }, runs: [
+      { id: 'paragraph_1', type: 'text', text: 'The street changed over time.', size: 'heading', align: 'center', canvas: { x: 40, y: 60, width: 560, z: 2 }, runs: [
         { text: 'The street ', bold: true },
         { text: 'changed', italic: true, underline: true },
         { text: ' over time.' },
       ] },
       { id: 'pair-1', type: 'images', images: [
-        { attachmentId: images[0].id, caption: 'Then · 1986', width: 70, canvas: { x: 380, y: 250, width: 520, z: 4 } },
-        { attachmentId: images[1].id, caption: 'Now · 2026', width: 100, canvas: { x: 60, y: 650, width: 420 } },
+        { attachmentId: images[0].id, caption: 'Then · 1986', width: 70, aspect: 'landscape', fit: 'contain', canvas: { x: 380, y: 250, width: 520, z: 4 } },
+        { attachmentId: images[1].id, caption: 'Now · 2026', width: 100, aspect: 'portrait', fit: 'cover', canvas: { x: 60, y: 650, width: 420 } },
       ] },
-      { id: 'ending', type: 'text', text: 'A final note.', canvas: { x: 460, y: 1040, width: 480, z: 5 } },
+      { id: 'ending', type: 'text', text: 'A final note.', size: 32, align: 'right', canvas: { x: 460, y: 1040, width: 480, z: 5 } },
     ];
 
     socket = new WebSocket(`${server.wsUrl}?token=${account.sessionId}`);
@@ -174,7 +203,7 @@ test('feature detail blocks persist, validate, share, restore and prune deleted 
     });
     assert.equal(feature(legacyDescriptionUpdate.value, featureId).description, 'Edited through the old description field');
     assert.deepEqual(feature(legacyDescriptionUpdate.value, featureId).detail_blocks, [
-      { id: blocks[0].id, type: 'text', text: 'Edited through the old description field', canvas: blocks[0].canvas }, blocks[1], blocks[2],
+      { id: blocks[0].id, type: 'text', text: 'Edited through the old description field', size: 'heading', align: 'center', canvas: blocks[0].canvas }, blocks[1], blocks[2],
     ]);
     const sameDescription = await request('PATCH', `/api/features/${featureId}`, account.sessionId, {
       detail_blocks: blocks,
@@ -219,8 +248,12 @@ test('feature detail blocks persist, validate, share, restore and prune deleted 
       [{ id: 'too-long', type: 'text', text: 'x'.repeat(20_001) }],
       [{ id: 'bad-runs', type: 'text', text: 'hello', runs: [{ text: 'hell' }] }],
       [{ id: 'bad-run-format', type: 'text', text: 'hello', runs: [{ text: 'hello', bold: 'yes' }] }],
+      [{ id: 'bad-size', type: 'text', text: 'a', size: null }],
+      [{ id: 'bad-align', type: 'text', text: 'a', align: 'other' }],
       [{ id: 'too-many-runs', type: 'text', text: '', runs: Array.from({ length: 1001 }, () => ({ text: '' })) }],
       [{ id: 'bad-pair', type: 'images', images: [] }],
+      [{ id: 'bad-fit', type: 'images', images: [{ attachmentId: images[0].id, caption: '', fit: false }] }],
+      [{ id: 'bad-aspect', type: 'images', images: [{ attachmentId: images[0].id, caption: '', aspect: 'unknown' }] }],
       [{ id: 'too-many', type: 'images', images: [1, 2, 3].map((_, index) => ({ attachmentId: images[index % 2].id, caption: '' })) }],
       [{ id: 'foreign-image', type: 'images', images: [{ attachmentId: otherImage.id, caption: '' }] }],
       [{ id: 'video-is-not-image', type: 'images', images: [{ attachmentId: video.id, caption: '' }] }],
@@ -259,6 +292,48 @@ test('feature detail blocks persist, validate, share, restore and prune deleted 
     const legacy = await request('PATCH', `/api/features/${featureId}`, account.sessionId, { detail_blocks: null });
     assert.equal(feature(legacy.value, featureId).detail_blocks, null);
     assert.equal(feature(legacy.value, featureId).description, '');
+
+    await t.test('quick upload places only images and respects the current layout and permissions', async () => {
+      const endpoint = `/api/features/${featureId}`;
+      const quickUpload = (session = account.sessionId, withVideo = false) => {
+        const form = new FormData();
+        form.append('placeInDetails', 'true');
+        form.append('files', new Blob([png], { type: 'image/png' }), 'quick.png');
+        if (withVideo) form.append('files', new Blob([mp4], { type: 'video/mp4' }), 'quick.mp4');
+        return request('POST', `${endpoint}/attachments`, session, form);
+      };
+      const legacyUpload = await quickUpload();
+      assert.equal(legacyUpload.status, 201);
+      assert.equal(feature(legacyUpload.value, featureId).detail_blocks, null);
+      await request('PATCH', endpoint, account.sessionId, { detail_blocks: [blocks[0]] });
+      const staged = await uploadImages(featureId, ['staged.png']);
+      assert.deepEqual(feature((await request('GET', mapEndpoint, account.sessionId)).value, featureId).detail_blocks, [blocks[0]]);
+      const placed = await quickUpload(account.sessionId, true);
+      assert.equal(placed.status, 201);
+      const layout = feature(placed.value, featureId);
+      assert.equal(layout.attachments.length, staged.length + 2);
+      assert.equal(layout.detail_blocks.length, 2);
+      assert.deepEqual(layout.detail_blocks[0], blocks[0]);
+      const newImage = layout.attachments.find((a) => a.kind === 'image' && !staged.some((old) => old.id === a.id));
+      assert.deepEqual(layout.detail_blocks[1].images, [{ attachmentId: newImage.id, caption: '' }]);
+      const outsider = (await request('POST', '/api/auth/register', null, {
+        name: 'detail-outsider', email: 'outsider@example.com', password: 'secret1',
+      })).value;
+      assert.equal((await quickUpload(outsider.sessionId)).status, 403);
+      const almostFull = Array.from({ length: 59 }, (_, i) => ({ id: `block-${i}`, type: 'text', text: 'text' }));
+      await request('PATCH', endpoint, account.sessionId, { detail_blocks: almostFull });
+      const storedBefore = readdirSync(path.join(directory, 'uploads')).length;
+      const simultaneous = await Promise.all([quickUpload(), quickUpload()]);
+      assert.deepEqual(simultaneous.map((result) => result.status).sort(), [201, 409]);
+      // A whole mixed batch is rejected once no image block fits.
+      assert.equal((await quickUpload(account.sessionId, true)).status, 409);
+      const final = feature((await request('GET', mapEndpoint, account.sessionId)).value, featureId);
+      assert.deepEqual(final.detail_blocks.slice(0, 59), almostFull);
+      assert.equal(final.detail_blocks.length, 60);
+      assert.equal(final.attachments.length, layout.attachments.length + 1);
+      assert.equal(readdirSync(path.join(directory, 'uploads')).length, storedBefore + 1);
+      assert.deepEqual(readdirSync(path.join(directory, 'upload-temp')), []);
+    });
   } finally {
     socket?.close();
     if (server?.child && server.child.exitCode === null) {
@@ -268,4 +343,20 @@ test('feature detail blocks persist, validate, share, restore and prune deleted 
     }
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('popup photos track saved placements, including repeated photos and empty layouts', () => {
+  const attachments = [1, 2, 3].map((id) => ({ id, kind: 'image' }));
+  const ids = (detail_blocks) => getFeatureDetailPhotos({ attachments, detail_blocks }).map((photo) => photo.id);
+  const image = (attachmentId, y) => ({ attachmentId, caption: '', canvas: { x: 50, y, width: 400 } });
+  const blocks = [
+    { id: 'pair', type: 'images', images: [image(1, 300), image(2, 100)] },
+    { id: 'repeat', type: 'images', images: [image(1, 200)] },
+  ];
+  assert.deepEqual(ids(undefined), [1, 2, 3]);
+  assert.deepEqual(ids([]), []);
+  assert.deepEqual(ids(blocks), [2, 1, 1]);
+  assert.deepEqual(ids(removeDetailCard(blocks, 'pair', 0)), [2, 1]);
+  assert.deepEqual(ids(removeDetailCard(blocks, 'repeat', 0)), [2, 1]);
+  assert.equal(attachments.length, 3);
 });
