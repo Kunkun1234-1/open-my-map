@@ -33,7 +33,6 @@ import SearchResultsPanel from './editor/SearchResultsPanel.jsx';
 import { SearchPlacePopup } from './editor/SearchPlaceCard.jsx';
 import BaseMapPicker from './editor/BaseMapPicker.jsx';
 import LayerPanel from './editor/LayerPanel.jsx';
-import LayerStyleDialog from './editor/LayerStyleDialog.jsx';
 import MobileSheet from './editor/MobileSheet.jsx';
 import MeasurePanel from './editor/MeasurePanel.jsx';
 import FeatureCard, { COLORS } from './editor/FeatureCard.jsx';
@@ -557,7 +556,6 @@ export default function MapEditor({ mapId }) {
   const [measurementPoints, setMeasurementPoints] = useState([]);
   const [measurementClosed, setMeasurementClosed] = useState(false);
   const [contextMenu, setContextMenu] = useState(null);
-  const [layerStyleTarget, setLayerStyleTarget] = useState(null);
   const [sheetState, setSheetState] = useState('collapsed');
   const [shortcutDialog, setShortcutDialog] = useState(false);
   const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width:760px)').matches);
@@ -760,8 +758,8 @@ export default function MapEditor({ mapId }) {
       if (modifier && event.key.toLowerCase() === 'k') { event.preventDefault(); searchInputRef.current?.focus(); return; }
       if (typing) return;
       if (modifier && event.key === '/') { event.preventDefault(); setShortcutDialog(true); return; }
-      if (featureDialog || shareDialog || tableLayer || layerNameDialog || layerStyleTarget || shortcutDialog) {
-        if (event.key === 'Escape') { closeFeatureDialog(); setShareDialog(false); setTableLayer(null); setLayerNameDialog(null); setLayerStyleTarget(null); setShortcutDialog(false); }
+      if (featureDialog || shareDialog || tableLayer || layerNameDialog || shortcutDialog) {
+        if (event.key === 'Escape') { closeFeatureDialog(); setShareDialog(false); setTableLayer(null); setLayerNameDialog(null); setShortcutDialog(false); }
         return;
       }
       if (modifier && ['z', 'y'].includes(event.key.toLowerCase())) {
@@ -1480,12 +1478,6 @@ export default function MapEditor({ mapId }) {
     setFeatureDialog({ name: text('新地点','New place'), description:'', geometry:{type:'Point',coordinates:position}, style:{color:selectedLayer.style.color || '#1a73e8'}, layerId:selectedLayer.id });
     setActiveTool('pan'); setContextMenu(null);
   };
-  const applyLayerStyle = async (style, applyToFeatures) => {
-    const layer = layerStyleTarget;
-    await performEdit('Layer style', (expectedFingerprint) => api.updateLayerStyle(layer.id, { style, applyToFeatures, expectedVersion: layer.version, expectedFingerprint }));
-    setLayerStyleTarget(null);
-  };
-
   const importFile = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -1639,7 +1631,7 @@ export default function MapEditor({ mapId }) {
           <header><Route size={17} /><b>{text('无标题路线', 'Untitled directions')}</b><button className="icon-button" onClick={directions.close} aria-label={text('关闭路线图层', 'Close directions layer')}><X size={16} /></button></header>
           {routeEditor}
         </section> : null}
-        <LayerPanel layers={mapData.layers} selectedLayerId={selectedLayerId} selectedFeatureId={selectedFeatureId} expandedLayers={expandedLayers} onToggleExpanded={(id) => setExpandedLayers((current) => ({...current,[id]:!current[id]}))} onSelectLayer={setSelectedLayerId} onSelectFeature={(feature, layer, edit, focus, position) => selectFeature(feature, layer, edit, focus, position, { immediate: true })} onToggleLayer={toggleLayer} onRenameLayer={renameLayer} onDeleteLayer={removeLayer} onImport={(layer) => {setSelectedLayerId(layer.id); importRef.current?.click();}} onTable={setTableLayer} onExport={exportCsv} onFeatureStyle={(feature,layer) => setStyleTarget(styleTarget?.feature?.id === feature.id ? null : {layerId:layer.id,feature})} onLayerStyle={setLayerStyleTarget} onEditFeature={setDetailFeature} onFeatureSettings={(feature, layer) => setFeatureDialog({ ...feature, layerId: layer.id })} onReorderLayers={(layerIds) => performEdit('Reorder layers',(expectedFingerprint) => api.reorderLayers(mapId,{layerIds,expectedFingerprint,expectedVersion:mapDataLatestRef.current.version}))} onReorderFeatures={(layerId,featureIds) => performEdit('Reorder features',(expectedFingerprint) => api.reorderFeatures(mapId,{layerId,featureIds,expectedFingerprint,expectedVersion:mapDataLatestRef.current.version}))} onMoveFeature={(featureId,layerId,index) => performEdit('Move feature to layer',(expectedFingerprint) => {const feature=mapDataLatestRef.current.layers.flatMap((layer)=>layer.features).find((item)=>item.id===featureId);return api.moveFeature(featureId,{layerId,index,expectedFingerprint,expectedVersion:feature?.version});})} canEdit={canEdit && !editorHistory.busy && !draftFeature} peers={peers} user={user} t={t} lang={lang} renderDirections={(layer) => directions.visible && layer.id === directions.target?.layerId ? routeEditor : null} onEditDirections={(layer, feature) => openDirections({ savedFeature: feature, layerId: layer.id, featureId: feature.id })} renderFeatureStyle={(feature, layer, anchorRef) => styleTarget?.feature?.id === feature.id ? <MarkerStylePopover key={feature.id} anchorRef={anchorRef} name={feature.name} color={feature.style?.color || layer.style?.color || '#1a73e8'} icon={feature.style?.icon || layer.style?.icon} inheritIcon={!feature.style?.icon} showIcons={feature.type === 'Point'} featureType={feature.type} featureStyle={feature.style} layerStyle={layer.style} busy={editorHistory.busy} lang={lang} onSave={(style) => applyStyle(feature, style, true)} onPreview={(style) => setFeatureStylePreview((current) => style ? { featureId: feature.id, style } : current?.featureId === feature.id ? null : current)} onClose={() => setStyleTarget((current) => current?.feature?.id === feature.id ? null : current)} /> : null} />
+        <LayerPanel layers={mapData.layers} selectedLayerId={selectedLayerId} selectedFeatureId={selectedFeatureId} expandedLayers={expandedLayers} onToggleExpanded={(id) => setExpandedLayers((current) => ({...current,[id]:!current[id]}))} onSelectLayer={setSelectedLayerId} onSelectFeature={(feature, layer, edit, focus, position) => selectFeature(feature, layer, edit, focus, position, { immediate: true })} onToggleLayer={toggleLayer} onRenameLayer={renameLayer} onDeleteLayer={removeLayer} onImport={(layer) => {setSelectedLayerId(layer.id); importRef.current?.click();}} onTable={setTableLayer} onExport={exportCsv} onFeatureStyle={(feature,layer) => setStyleTarget(styleTarget?.feature?.id === feature.id ? null : {layerId:layer.id,feature})} onEditFeature={setDetailFeature} onFeatureSettings={(feature, layer) => setFeatureDialog({ ...feature, layerId: layer.id })} onReorderLayers={(layerIds) => performEdit('Reorder layers',(expectedFingerprint) => api.reorderLayers(mapId,{layerIds,expectedFingerprint,expectedVersion:mapDataLatestRef.current.version}))} onReorderFeatures={(layerId,featureIds) => performEdit('Reorder features',(expectedFingerprint) => api.reorderFeatures(mapId,{layerId,featureIds,expectedFingerprint,expectedVersion:mapDataLatestRef.current.version}))} onMoveFeature={(featureId,layerId,index) => performEdit('Move feature to layer',(expectedFingerprint) => {const feature=mapDataLatestRef.current.layers.flatMap((layer)=>layer.features).find((item)=>item.id===featureId);return api.moveFeature(featureId,{layerId,index,expectedFingerprint,expectedVersion:feature?.version});})} canEdit={canEdit && !editorHistory.busy && !draftFeature} peers={peers} user={user} t={t} lang={lang} renderDirections={(layer) => directions.visible && layer.id === directions.target?.layerId ? routeEditor : null} onEditDirections={(layer, feature) => openDirections({ savedFeature: feature, layerId: layer.id, featureId: feature.id })} renderFeatureStyle={(feature, layer, anchorRef) => styleTarget?.feature?.id === feature.id ? <MarkerStylePopover key={feature.id} anchorRef={anchorRef} name={feature.name} color={feature.style?.color || layer.style?.color || '#1a73e8'} icon={feature.style?.icon || layer.style?.icon} inheritIcon={!feature.style?.icon} showIcons={feature.type === 'Point'} featureType={feature.type} featureStyle={feature.style} layerStyle={layer.style} busy={editorHistory.busy} lang={lang} onSave={(style) => applyStyle(feature, style, true)} onPreview={(style) => setFeatureStylePreview((current) => style ? { featureId: feature.id, style } : current?.featureId === feature.id ? null : current)} onClose={() => setStyleTarget((current) => current?.feature?.id === feature.id ? null : current)} /> : null} />
       </MobileSheet>
 
       <section className="map-workspace">
@@ -1751,7 +1743,6 @@ export default function MapEditor({ mapId }) {
         onSave={saveFeatureStory}
         onUpload={(files) => uploadFeatureAttachments(editingStoryFeature.id, files)}
       /> : null}
-      {layerStyleTarget ? <LayerStyleDialog layer={layerStyleTarget} onSave={applyLayerStyle} onClose={()=>setLayerStyleTarget(null)} lang={lang} /> : null}
       {shortcutDialog ? <Modal title={text('键盘快捷键','Keyboard shortcuts')} onClose={()=>setShortcutDialog(false)}><div className="editor-shortcuts"><p>Ctrl / ⌘ + Z — {text('撤销','Undo')}</p><p>Ctrl / ⌘ + Shift + Z / Ctrl + Y — {text('重做','Redo')}</p><p>Backspace / Delete — {text('移除最后顶点或删除选中要素','Remove last point or selected feature')}</p><p>Enter — {text('完成绘制','Finish drawing')}</p><p>Escape — {text('关闭菜单或取消当前工具','Close menu or cancel current tool')}</p><p>H / M / L / P / R / D — {text('平移 / 标记 / 线 / 区域 / 路线 / 测距','Pan / Marker / Line / Shape / Directions / Measure')}</p><p>Ctrl / ⌘ + K — {text('搜索','Search')}</p><p>Alt + ↑ / ↓ — {text('在图层排序按钮上移动项目','Move focused layer or feature')}</p></div></Modal> : null}
       {shareDialog ? <ShareDialog map={mapData} share={share} onGenerate={generateShare} onClose={() => setShareDialog(false)} /> : null}
       {layerNameDialog ? <LayerNameDialog layer={layerNameDialog.layer} onSave={saveLayerName} onClose={() => setLayerNameDialog(null)} /> : null}

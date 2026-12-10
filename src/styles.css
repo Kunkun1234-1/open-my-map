@@ -1770,6 +1770,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 }
 .admin-login-card { width: min(440px, 100%); padding: 40px; border: 1px solid var(--paper-rule); border-radius: 0; background: var(--paper-raised); }
 .admin-login-logo { display: inline-grid; place-items: center; width: 48px; height: 48px; margin-bottom: 20px; border-radius: 0; color: var(--paper-on-action); background: var(--paper-action); }
+.login-brand-line { display: flex; align-items: center; gap: 6px; }
+.login-brand-line img { display: block; width: 96px; height: auto; }
 .admin-login-brand { margin-bottom: 22px; color: var(--paper-ink); font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .admin-login-card h1 { margin: 0 0 10px; color: var(--paper-ink); font: 400 34px/1.1 var(--paper-serif); letter-spacing: -.03em; }
 .admin-login-card > p { margin: 0 0 25px; color: var(--paper-muted); font-size: 13px; line-height: 1.65; }

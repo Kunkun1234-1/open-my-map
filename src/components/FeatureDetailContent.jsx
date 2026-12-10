@@ -43,13 +43,13 @@ function FittedPreviewCanvas({ children }) {
     const canvas = frame.firstElementChild;
     const body = frame.closest('.story-preview-body');
     const content = frame.parentElement;
-    const items = Array.from(canvas.querySelectorAll('.feature-detail-canvas-card > :is(p, figure)'));
+    const items = Array.from(canvas.querySelectorAll('.feature-detail-canvas-card > :is(p, figure, hr)'));
     const measure = () => {
       const origin = canvas.getBoundingClientRect();
       if (!origin.width || !body.clientHeight) return;
       const previousScale = Number(frame.style.getPropertyValue('--preview-scale')) || 1;
       const bounds = items.map((item) => {
-        if (item.tagName !== 'P') return item.getBoundingClientRect();
+        if (item.tagName !== 'P' || item.style.backgroundColor) return item.getBoundingClientRect();
         const range = document.createRange();
         range.selectNodeContents(item);
         return range.getBoundingClientRect();
@@ -179,21 +179,22 @@ export default function FeatureDetailContent({ feature, lang = 'zh', compact = f
   };
 
   const canvas = canvasCards && <div className="feature-detail-canvas" aria-label={text('详情图文', 'Story layout')}>
-    {canvasCards.map((card) => {
+    {canvasCards.map((card, index) => {
       const { block, content, key, position } = card;
       const attachment = attachments.get(Number(content.attachmentId));
-      const child = block.type === 'text' ? (block.text ? <p className="feature-detail-text" style={featureDetailTextStyle(block)}>{formattedText(block)}</p> : null)
+      const child = block.type === 'divider' ? <hr className="feature-detail-divider" style={{ borderTopStyle: block.line }} /> : block.type === 'text' ? (block.text ? <p className="feature-detail-text" style={featureDetailTextStyle(block)}>{formattedText(block)}</p> : null)
         : attachment?.kind === 'image' && !failedImageIds.has(Number(attachment.id)) ? renderPhoto({ ...content, key, attachment }, true) : null;
       return child ? <div className={`feature-detail-canvas-card is-${block.type}`} data-canvas-card={key}
-        key={key} style={featureDetailCanvasCardStyle(position)}>{child}</div> : null;
+        key={key} style={{ ...featureDetailCanvasCardStyle(position), '--reveal-index': index }}>{child}</div> : null;
     })}
   </div>;
 
   return <>
     {blocks.length ? <div className={`feature-detail-content${compact ? ' compact' : ''}`}>
-      {canvas ? (fitCanvas ? <FittedPreviewCanvas>{canvas}</FittedPreviewCanvas> : canvas) : blocks.map((block) => {
+      {canvas ? (fitCanvas ? <FittedPreviewCanvas>{canvas}</FittedPreviewCanvas> : canvas) : blocks.map((block, index) => {
+        if (block.type === 'divider') return <hr key={block.id} className="feature-detail-divider" style={{ borderTopStyle: block.line, '--reveal-index': index }} />;
         if (block.type === 'text') {
-          return block.text ? <p className="feature-detail-text" key={block.id} style={featureDetailTextStyle(block)}>{formattedText(block)}</p> : null;
+          return block.text ? <p className="feature-detail-text" key={block.id} style={{ ...featureDetailTextStyle(block), '--reveal-index': index }}>{formattedText(block)}</p> : null;
         }
         const blockImages = block.images.map((image, index) => ({
           ...image,
@@ -201,7 +202,7 @@ export default function FeatureDetailContent({ feature, lang = 'zh', compact = f
           attachment: attachments.get(Number(image.attachmentId)),
         })).filter((image) => image.attachment?.kind === 'image' && !failedImageIds.has(Number(image.attachmentId)));
         if (!blockImages.length) return null;
-        return <div className={`feature-detail-images count-${blockImages.length}`} key={block.id}>
+        return <div className={`feature-detail-images count-${blockImages.length}`} style={{ '--reveal-index': index }} key={block.id}>
           {blockImages.map((image) => renderPhoto(image))}
         </div>;
       })}

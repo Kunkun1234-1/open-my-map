@@ -68,8 +68,8 @@ export default function StoryPresentation({ records = [], selectedId, showDetail
         <button type="button" onClick={() => onEditDetails(feature)}><FilePenLine size={15} />{text('编辑详情', 'Edit details')}</button>
       </div> : null}
       {rail ? <div key={feature.id} className="story-preview-body">
-        <FeatureDetailContent feature={feature} lang={lang} fitCanvas />
-      </div> : <FeatureDetailContent feature={feature} lang={lang} compact />}
+        <FeatureDetailContent key={feature.id} feature={feature} lang={lang} fitCanvas />
+      </div> : <FeatureDetailContent key={feature.id} feature={feature} lang={lang} compact />}
       {rail ? navigation : null}
     </article> : null}
 

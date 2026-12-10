@@ -143,6 +143,12 @@ test('feature detail blocks persist, validate, share, restore and prune deleted 
     assert.equal(feature(legacyOnly.value, otherFeatureId).description, 'Legacy-only edit');
     assert.equal(feature(legacyOnly.value, otherFeatureId).detail_blocks, null);
 
+    const dividers = ['solid', 'dashed'].map((line) => ({
+      id: line, type: 'divider', line, canvas: { x: 40, y: 300, width: 700 },
+    }));
+    const rules = await request('PATCH', `/api/features/${otherFeatureId}`, account.sessionId, { detail_blocks: dividers });
+    assert.equal(rules.status, 200);
+    assert.deepEqual(feature(rules.value, otherFeatureId).detail_blocks, dividers);
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jfZkAAAAASUVORK42CYII=', 'base64');
     const uploadImages = async (id, names) => {
       const form = new FormData();
@@ -169,7 +175,7 @@ test('feature detail blocks persist, validate, share, restore and prune deleted 
         { attachmentId: images[0].id, caption: 'Then · 1986', width: 70, aspect: 'landscape', fit: 'contain', canvas: { x: 380, y: 250, width: 520, z: 4 } },
         { attachmentId: images[1].id, caption: 'Now · 2026', width: 100, aspect: 'portrait', fit: 'cover', canvas: { x: 60, y: 650, width: 420 } },
       ] },
-      { id: 'ending', type: 'text', text: 'A final note.', size: 32, align: 'right', canvas: { x: 460, y: 1040, width: 480, z: 5 } },
+      { id: 'ending', type: 'text', text: 'A final note.', size: 32, align: 'right', font: 'serif', color: '#283749', background: '#fff4db', lineHeight: 1.8, lineWidth: 80, canvas: { x: 460, y: 1040, width: 480, z: 5 } },
     ];
 
     socket = new WebSocket(`${server.wsUrl}?token=${account.sessionId}`);
@@ -261,6 +267,10 @@ test('feature detail blocks persist, validate, share, restore and prune deleted 
       [{ id: 'long-caption', type: 'images', images: [{ attachmentId: images[0].id, caption: 'x'.repeat(501) }] }],
       [{ id: 'small-image', type: 'images', images: [{ attachmentId: images[0].id, caption: '', width: 24 }] }],
       [{ id: 'large-image', type: 'images', images: [{ attachmentId: images[0].id, caption: '', width: 101 }] }],
+      [{ id: 'rule', type: 'divider', line: 'double' }],
+      [{ id: 'rule', type: 'divider', line: 'solid', canvas: { x: -10, y: 1, width: 800 } }],
+      [{ id: 'color', type: 'text', text: 'note', color: 'url(example)' }],
+      [{ id: 'line', type: 'text', text: 'note', lineHeight: 21 }],
       [{ id: 'float-image', type: 'images', images: [{ attachmentId: images[0].id, caption: '', width: 62.5 }] }],
       [{ id: 'bad-text-canvas-type', type: 'text', text: '', canvas: 'left' }],
       [{ id: 'bad-text-canvas-overflow', type: 'text', text: '', canvas: { x: 500, y: 0, width: 501 } }],

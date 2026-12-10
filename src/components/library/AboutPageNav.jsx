@@ -12,8 +12,7 @@ export default function AboutPageNav({ t, lang, onMenu }) {
       lastY = y;
     }
     window.addEventListener('scroll', onScroll, { passive: true });
-    const menuLabel = t('dashboard.openNavigation');
-  return () => window.removeEventListener('scroll', onScroll);
+    return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
   const menuLabel = t('dashboard.openNavigation');

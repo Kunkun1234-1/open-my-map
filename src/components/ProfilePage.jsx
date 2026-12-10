@@ -254,7 +254,10 @@ export default function ProfilePage() {
               <form className="profile-form" onSubmit={onChangePassword}>
                 <div className="profile-security-note profile-form-intro"><span className="profile-avatar-label">{t('profile.passwordRequirements')}</span><div><Shield size={22} /><p>{t('profile.passwordHint')}</p></div></div>
                 <div className="profile-security-fields">
-                  <PasswordField label={t('profile.currentPassword')} value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} autoComplete="current-password" visible={passwordVisibility.current} onToggle={() => togglePassword('current')} t={t} />
+                  <div className="profile-current-password">
+                    <PasswordField label={t('profile.currentPassword')} value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} autoComplete="current-password" visible={passwordVisibility.current} onToggle={() => togglePassword('current')} t={t} />
+                    <a className="login-forgot-link" href="/forgot-password">{t('recovery.forgot')}</a>
+                  </div>
                   <PasswordField label={t('profile.newPassword')} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" visible={passwordVisibility.next} onToggle={() => togglePassword('next')} t={t} />
                   <PasswordField label={t('profile.confirmPassword')} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" visible={passwordVisibility.confirm} onToggle={() => togglePassword('confirm')} t={t} />
                 </div>

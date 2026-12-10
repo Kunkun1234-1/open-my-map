@@ -7,7 +7,6 @@ import {
   ChevronRight,
   GripVertical,
   MoreVertical,
-  PaintRoller,
   Palette,
   Route,
   Settings2,
@@ -75,7 +74,6 @@ export default function LayerPanel({
   onTable,
   onExport,
   onFeatureStyle,
-  onLayerStyle,
   onReorderLayers,
   onReorderFeatures,
   onMoveFeature,
@@ -567,18 +565,6 @@ export default function LayerPanel({
               </div>
             ) : expanded ? (
               <div className="layer-body" id={`layer-body-${layer.id}`}>
-                <button
-                  type="button"
-                  className="layer-style-row"
-                  disabled={!canEdit}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onLayerStyle?.(layer);
-                  }}
-                >
-                  <PaintRoller size={17} />
-                  {text('图层样式', 'Layer style')}
-                </button>
                 {layer.features.map((feature, featureIndex) => {
                   const remoteEditor = peers.find(
                     (peer) => peer.userId !== user?.id && sameId(peer.selectedFeatureId, feature.id),

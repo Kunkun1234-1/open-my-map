@@ -164,6 +164,7 @@ export default function FeatureDetailCanvasCard({ card, selected = false, snapEn
   };
 
   const beginPhotoDrag = (event) => {
+    if (card.block.type === 'divider') { begin(event, 'move'); return; }
     if (card.block.type !== 'images' || !(event.target instanceof Element)) return;
     if (!event.target.closest('.feature-detail-canvas-photo')) return;
     begin(event, 'move');
@@ -267,8 +268,8 @@ export default function FeatureDetailCanvasCard({ card, selected = false, snapEn
       if (editor && document.activeElement !== editor) begin(event, 'move', true);
     }}
     onKeyDown={nudge}>
-    {isText ? children : children(resizeEdges)}
-    {isText ? <>
+    {card.block.type === 'images' ? children(resizeEdges) : children}
+    {card.block.type !== 'images' ? <>
       {EDGES.map((edge) => <span key={edge} className={`feature-detail-edge text-edge edge-${edge}`}
         data-canvas-drag-edge={edge} aria-hidden="true" onPointerDown={(event) => begin(event, 'move')} />)}
       <span className="feature-detail-edge feature-detail-canvas-text-resize" data-canvas-text-resize

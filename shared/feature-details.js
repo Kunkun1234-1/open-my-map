@@ -26,7 +26,7 @@ export function readFeatureDetailCanvasPosition(value) {
 }
 
 export function hasFeatureDetailCanvas(blocks) {
-  return blocks.some((block) => block.type === 'text' ? Boolean(block.canvas) : block.images.some((image) => image.canvas));
+  return blocks.some((block) => block.type !== 'images' ? Boolean(block.canvas) : block.images.some((image) => image.canvas));
 }
 
 export function featureDetailCanvasCardStyle({ x, y, width, z }) {
@@ -38,7 +38,15 @@ const baseFontSize = 14;
 const legacyTextScale = { small: 0.82, body: 1, heading: 1.5 };
 const imageRatio = { square: 1, landscape: 4 / 3, portrait: 3 / 4 };
 
-export const detailTextOptions = { size: [...detailFontSizes, ...Object.keys(legacyTextScale)], align: ['left', 'center', 'right'] };
+const fontStacks = { sans: 'system-ui, sans-serif', serif: 'var(--paper-serif)', mono: 'var(--paper-mono)' };
+export const detailTextOptions = {
+  size: [...detailFontSizes, ...Object.keys(legacyTextScale)], align: ['left', 'center', 'right'],
+  font: Object.keys(fontStacks), lineHeight: [1.2, 1.4, 1.6, 1.8, 2, 2.4], lineWidth: [50, 65, 80, 100],
+};
+export function detailParagraphFormat(block) {
+  const fields = [...Object.keys(detailTextOptions), 'color', 'background'];
+  return Object.fromEntries(fields.filter((field) => block[field] != null).map((field) => [field, block[field]]));
+}
 export const detailImageOptions = { aspect: ['original', ...Object.keys(imageRatio)], fit: ['cover', 'contain'] };
 
 function textScale(size) {
@@ -52,6 +60,11 @@ export function featureDetailFontSize(size) {
 export function featureDetailTextStyle(block) {
   const scale = textScale(block.size);
   return {
+    ...(block.font ? { fontFamily: fontStacks[block.font] } : {}),
+    ...(block.color ? { color: block.color } : {}),
+    ...(block.background ? { backgroundColor: block.background } : {}),
+    ...(block.lineHeight ? { lineHeight: block.lineHeight } : {}),
+    ...(block.lineWidth ? { width: `${block.lineWidth}%`, marginInline: 'auto' } : {}),
     ...(scale !== 1 ? { fontSize: `calc(var(--detail-body-size, 14px) * ${scale})` } : {}),
     ...(detailTextOptions.align.includes(block.align) ? { textAlign: block.align } : {}),
   };
@@ -66,16 +79,17 @@ export function featureDetailImageStyle(image) {
 }
 
 export function getFeatureDetailCanvasCards(blocks, photoRatios) {
-  const rows = blocks.map((block) => block.type === 'text'
+  const rows = blocks.map((block) => block.type !== 'images'
     ? [{ key: block.id, block, content: block }]
     : block.images.map((content, imageIndex) => ({ key: `${block.id}:${imageIndex}`, block, content, imageIndex })));
 
   const cardHeight = ({ content, block, key }, width) => {
+    if (block.type === 'divider') return 24;
     if (block.type === 'text') {
       const scale = textScale(content.size);
-      const charsPerLine = Math.max(1, Math.floor((width - 34) / (34 * scale)));
+      const charsPerLine = Math.max(1, Math.floor((width * (content.lineWidth ?? 100) / 100 - 34) / (34 * scale)));
       const lines = content.text.split('\n').reduce((count, line) => count + Math.max(1, Math.ceil(line.length / charsPerLine)), 0);
-      return 34 + 49 * scale * lines;
+      return 34 + 49 * scale * lines * (content.lineHeight ?? 1.4) / 1.4;
     }
     const ratio = imageRatio[content.aspect];
     const imageHeight = ratio ? width / ratio : Math.min(950, width * (photoRatios?.get(key) || 0.75));
@@ -92,7 +106,7 @@ export function getFeatureDetailCanvasCards(blocks, photoRatios) {
       const savedPosition = readFeatureDetailCanvasPosition(card.content.canvas);
       if (savedPosition) return { ...card, position: savedPosition };
       const photo = card.block.type === 'images';
-      const availableWidth = row.length === 2 ? 440 : photo ? 800 : card.content.text.length <= 36 ? 640 : 932;
+      const availableWidth = row.length === 2 ? 440 : photo ? 800 : card.block.type === 'text' && card.content.text.length <= 36 ? 640 : 932;
       const width = photo ? Math.max(140, Math.round(availableWidth * (card.content.width ?? 100) / 100)) : availableWidth;
       const slotStart = row.length === 2 ? 34 + index * 492 : (1000 - availableWidth) / 2;
       const y = Math.min(100000, Math.ceil(nextY));

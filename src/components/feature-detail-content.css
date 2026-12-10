@@ -75,3 +75,13 @@
 @media (prefers-reduced-motion: reduce) {
   .feature-detail-lightbox { scroll-behavior: auto; }
 }
+
+.feature-detail-divider { display: block; width: 100%; height: 0; margin: 0; border: 0; border-top: 2px solid var(--paper-outline); }
+@media (prefers-reduced-motion: no-preference) {
+  .story-presentation .feature-detail-content > :is(p, hr, .feature-detail-images),
+  .story-presentation .feature-detail-canvas-card {
+    animation: story-content-appear .38s ease-out backwards;
+    animation-delay: min(calc(var(--reveal-index, 0) * 100ms), 800ms);
+  }
+  @keyframes story-content-appear { from { opacity: 0; } to { opacity: 1; } }
+}

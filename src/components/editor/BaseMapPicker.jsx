@@ -3,6 +3,12 @@ import { BASE_MAP_FEATURES, BASE_MAPS, normalizeBaseMapFeatures, normalizeBaseMa
 import { baseMapPreviewStyle } from '../../utils.js';
 import './base-map-picker.css';
 
+const TONES = {
+  standard: ['灰绿', 'Grey green'], satellite: ['深林绿', 'Forest green'], terrain: ['雾白', 'Mist white'],
+  dark: ['炭黑', 'Charcoal'], fresh: ['草绿', 'Grass green'], grey: ['蓝灰', 'Slate grey'],
+  graffiti: ['淡紫', 'Lavender'], blue: ['深蓝', 'Deep blue'], wine: ['赭褐', 'Ochre brown'],
+};
+
 const FEATURE_LABELS = {
   bg: ['区域底色', 'Area fills'],
   road: ['道路与路名', 'Roads and road names'],
@@ -37,12 +43,14 @@ function MapDisplayOptions({ id, baseMap, features, lang, onChange }) {
             />
             <span className="map-basemap-mode-tile">
               <span className="map-basemap-mode-preview" style={baseMapPreviewStyle(key)} aria-hidden="true" />
+              <span className="map-basemap-mode-name">{name(option)}</span>
             </span>
           </label>)}
         </div>
       </fieldset>
       <fieldset className="map-basemap-features" aria-describedby={`${id}-details-hint`}>
         <legend>{text('地图显示内容', 'Map details')}</legend>
+        <p className="map-basemap-tone"><i style={{ backgroundColor: baseMapPreviewStyle(baseMap).backgroundColor }} />{text('预览主色', 'Preview colour')} · {text(...TONES[baseMap])} <code>{baseMapPreviewStyle(baseMap).backgroundColor.toUpperCase()}</code></p>
         <p id={`${id}-details-hint`}>{detailsHint}</p>
         <div className="map-basemap-feature-list">
           {(satellite ? ['road'] : BASE_MAP_FEATURES).map((feature) => <label key={feature}>

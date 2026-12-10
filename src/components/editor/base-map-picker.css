@@ -77,3 +77,7 @@
   .editor-page:has(.mobile-sheet-half) .map-basemap-options { max-height: calc(48dvh - 75px); }
   .editor-page:has(.mobile-sheet-full) .map-basemap-control { visibility: hidden; pointer-events: none; }
 }
+
+.map-basemap-mode-name { display: block; text-align: center; padding-top: 3px; font-size: 11px; }
+.map-basemap-tone { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.map-basemap-tone i { display: inline-block; width: 12px; height: 12px; border: 1px solid var(--paper-outline); }

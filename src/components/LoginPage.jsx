@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, Mail, UserPlus } from 'lucide-react';
+import BrandLogo from './BrandLogo.jsx';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { navigate } from '../App.jsx';
@@ -71,7 +72,11 @@ export default function LoginPage() {
           </span>
           <LanguageSwitch />
         </div>
-        <div className="admin-login-brand">Open My Map · {isRegister ? t('login.brandRegister') : t('login.brandLogin')}</div>
+        <div className="admin-login-brand login-brand-line">
+          <BrandLogo lang="en" alt="Map Story" />
+          <span aria-hidden="true">·</span>
+          <span>{isRegister ? t('login.brandRegister') : t('login.brandLogin')}</span>
+        </div>
         <h1>{title}</h1>
         <p>
           {authLoading || busy

@@ -1,137 +1,74 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUp, Link2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import AmapMap from '../AmapMap.jsx';
 import './about-map-guide.css';
 
-// Coordinates follow the quay, courtyard entrance and stone bridge on the illustrated plate.
-const stops = [[231, 595], [687, 502], [1243, 351]];
-const walk = 'M231 595 L275 558 L302 513 Q344 477 400 498 C488 524 561 565 678 571 L687 502 L678 571 Q817 593 951 563 C1026 541 1100 518 1135 477 Q1153 449 1146 382 Q1187 356 1243 351';
-const clamp = value => Math.max(0, Math.min(1, value));
-const narrow = '(max-width: 720px)';
+const phases = [
+  { name: ["准备", "Plan"], steps: [
+    { title: ["建立项目和地图", "Create a project and map"],
+      body: ["在首页创建项目，然后点「创建新地图」。选择项目，填写能说明调查地点和主题的名称。", "Create a project on the home page, then create a map in that project. Name it after your study area and topic."] },
+    { title: ["选择底图", "Choose a basemap"],
+      body: ["打开地图左下角的底图选择器，比较标准与浅色底图。通过「区域底色」「道路与路名」决定保留哪些背景细节。", "Open the basemap picker at the lower left. Compare Standard and Light, then toggle area fills and roads to suit your study."] },
+  ] },
+  { name: ["采集", "Collect"], steps: [
+    { title: ["按主题建立图层", "Organize layers"],
+      body: ["点「添加图层」，分别命名为观察地点、步行路线和调查范围。记录前先选中目标图层。", "Add layers for observations, walking routes, and study areas. Select the destination layer before recording."] },
+    { title: ["标记观察地点", "Mark an observation"],
+      body: ["搜索「苏州河梦清园」定位，在地点图层选「添加标记」，点击地图并保存名称。", "Search for Mengqing Garden on Suzhou Creek. Select the observations layer, place a marker, and save its name."] },
+    { title: ["记录路线与范围", "Trace routes and areas"],
+      body: ["在路线图层逐点绘制步行路线。在范围图层使用多边形，回到起点闭合调查边界。图上的线与面是操作示例。", "Trace your walk point by point in the route layer. In the area layer, close a polygon at its first vertex. The illustrated line and area are examples."] },
+  ] },
+  { name: ["整理", "Compose"], steps: [
+    { title: ["整理图文与访谈", "Compose field notes"],
+      body: ["打开地点的「编辑详情」，添加文字和照片，或从「更多工具」导入 Word。用分割线区分现场记录和研究者的解读。", "Open Edit details for a place. Insert text and photos or import a Word document from More tools. Separate field notes from interpretation with a divider."] },
+  ] },
+  { name: ["发布", "Publish"], steps: [
+    { title: ["预览阅读顺序", "Preview the story"],
+      body: ["保存后点「预览」，用上一条和下一条检查图文、地点顺序和地图视角。", "Save and open Preview. Move between records to check their order, text, photographs, and map framing."] },
+    { title: ["分享只读地图", "Share the map"],
+      body: ["回到编辑器点「分享」，生成只读链接。复制链接，让读者浏览调查地点和附带的研究记录。", "Return to the editor, choose Share, and create a read-only link. Copy it for readers to explore your observations."] },
+  ] },
+];
+const steps = phases.flatMap((phase) => phase.steps);
 
-function readingLine(plate) {
-  if (!window.matchMedia(narrow).matches) return window.innerHeight * .46;
-  const top = parseFloat(getComputedStyle(plate).top) || 0;
-  const belowMap = top + plate.offsetHeight;
-  return belowMap + (window.innerHeight - belowMap) * .32;
+const point = [121.4537, 31.2528];
+const route = [point, [121.4562, 31.2534], [121.4581, 31.2545]];
+const ring = [[121.4527,31.2521],[121.4546,31.2521],[121.4546,31.2535],[121.4527,31.2535],[121.4527,31.2521]];
+function guideMap(index, en) {
+  const features = [];
+  if (index >= 3) features.push({ id: 1, name: en ? 'Mengqing Garden' : '苏州河梦清园', type: 'Point', geometry: { type: 'Point', coordinates: point }, style: { color: '#326d5b' } });
+  if (index >= 4) {
+    features.push({ id: 2, name: en ? 'Example walk' : '步行示例', type: 'LineString', geometry: { type: 'LineString', coordinates: route }, style: { color: '#9a513f', weight: 4 } });
+    features.push({ id: 3, name: en ? 'Example study area' : '调查范围示例', type: 'Polygon', geometry: { type: 'Polygon', coordinates: [ring] }, style: { color: '#326d5b', fillColor: '#609f80', fillOpacity: .25 } });
+  }
+  return { id: 'about-guide', center_lng: 121.455, center_lat: 31.253, zoom: 15, base_map: index >= 1 ? 'terrain' : 'standard', layers: [{ id: 1, visible: true, style: {}, features }] };
 }
 
-export default function AboutMapGuide({ t, onCreate }) {
-  const text = t('dashboard.aboutPage.guide');
+export default function AboutMapGuide({ t, lang, onCreate }) {
   const [active, setActive] = useState(0);
-  const guideRef = useRef(null);
-  const plateRef = useRef(null);
-  const stopRefs = useRef([]);
-
-  useEffect(() => {
-    const guide = guideRef.current;
-    const plate = plateRef.current;
-    const anchors = stopRefs.current;
-    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let nearby = false;
-    let frame = 0;
-    function update() {
-      frame = 0;
-      const focus = readingLine(plate);
-      const centers = anchors.map(anchor => {
-        const box = anchor.getBoundingClientRect();
-        return box.top + box.height / 2;
-      });
-      let progress = 0;
-      for (let i = 0; i < centers.length - 1; i += 1) {
-        progress += clamp((focus - centers[i]) / Math.max(1, centers[i + 1] - centers[i]));
-      }
-      const index = Math.min(centers.length - 1, Math.floor(progress + .08));
-      setActive(index);
-      const distance = motion.matches ? index : progress;
-      anchors.forEach((anchor, i) => {
-        anchor.parentElement.style.setProperty('--remaining', 1 - clamp(distance - i));
-      });
-      const drawn = motion.matches ? Number(index >= 2) : clamp((progress - 1.3) / .7);
-      guide.style.setProperty('--route-remaining', 1 - drawn);
-    }
-    function schedule() {
-      if (nearby && !frame) frame = requestAnimationFrame(update);
-    }
-    const observer = new IntersectionObserver(([entry]) => {
-      nearby = entry.isIntersecting;
-      if (nearby) update();
-    }, { rootMargin: '25% 0px' });
-    const resize = new ResizeObserver(schedule);
-    resize.observe(guide);
-    resize.observe(plate);
-    observer.observe(guide);
-    window.addEventListener('scroll', schedule, { passive: true });
-    motion.addEventListener('change', schedule);
-    const entryFrame = window.location.hash === '#about-guide'
-      ? requestAnimationFrame(() => guide.scrollIntoView({ block: 'start', behavior: 'instant' }))
-      : 0;
-    update();
-    return () => {
-      cancelAnimationFrame(entryFrame);
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      resize.disconnect();
-      window.removeEventListener('scroll', schedule);
-      motion.removeEventListener('change', schedule);
-    };
-  }, []);
-
-  function goToStep(index) {
-    const box = stopRefs.current[index].getBoundingClientRect();
-    window.scrollTo({
-      top: window.scrollY + box.top + box.height / 2 - readingLine(plateRef.current),
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-    });
-  }
-
-  return (
-    <section id="about-guide" ref={guideRef} className="map-guide" aria-labelledby="map-guide-heading">
-      <header className="map-guide-heading">
-        <h2 id="map-guide-heading">{text.title}</h2>
-        <p>{text.intro}</p>
-      </header>
-      <div className="map-guide-spread">
-        <figure className="map-guide-plate" ref={plateRef}>
-          <div className="map-guide-art">
-            <img src="/images/about/riverside-guide.webp" alt={text.alt} width="1448" height="1086" loading="lazy" />
-            <svg viewBox="0 0 1448 1086" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-              <path className="map-guide-route-bed" d={walk} pathLength="1" />
-              <path className="map-guide-route" d={walk} pathLength="1" />
-              {stops.map(([x, y], i) => (
-                <g key={x} transform={`translate(${x} ${y})`} className={`map-guide-pin${active >= 1 ? ' is-marked' : ''}`}>
-                  <circle r="12" />
-                  <text x="14" y="-24" textAnchor={i === 2 ? 'end' : 'start'}>{text.stops[i]}</text>
-                </g>
-              ))}
-            </svg>
-            {active === 3 && <span className="map-guide-readonly"><Link2 size={14} aria-hidden="true" />{text.readonly}</span>}
-          </div>
-          <figcaption>
-            <span>{text.mapName}<small>{text.illustration}</small></span>
-            <nav aria-label={text.navigation}>
-              <button type="button" disabled={active === 0} onClick={() => goToStep(active - 1)} aria-label={text.previous}><ArrowUp size={16} /></button>
-              <span className="map-guide-counter">{String(active + 1).padStart(2, '0')} / 04</span>
-              <button type="button" disabled={active === text.steps.length - 1} onClick={() => goToStep(active + 1)} aria-label={text.next}><ArrowDown size={16} /></button>
-            </nav>
-          </figcaption>
-        </figure>
-        <ol className="map-guide-steps">
-          {text.steps.map(({ title, body }, index) => (
-            <li key={index} className={index <= active ? 'is-visited' : ''} aria-current={active === index ? 'step' : undefined}>
-              {index < text.steps.length - 1 && <svg className="map-guide-thread" viewBox="0 0 38 100" preserveAspectRatio="none" aria-hidden="true">
-                <path d="M19 0 C19 24 6 31 10 52 S24 82 19 100" pathLength="1" />
-                <path className="map-guide-ink" d="M19 0 C19 24 6 31 10 52 S24 82 19 100" pathLength="1" />
-              </svg>}
-              <span className="map-guide-station" aria-hidden="true" ref={node => { stopRefs.current[index] = node; }}>{String(index + 1).padStart(2, '0')}</span>
-              <h3>{title}</h3>
-              <p>{body}</p>
-              {index === text.steps.length - 1 && onCreate && <button type="button" className="about-library" onClick={onCreate}>
-                {t('library.createMap')}<ArrowRight size={16} aria-hidden="true" />
-              </button>}
-            </li>
-          ))}
-        </ol>
+  const en = lang === 'en';
+  const locale = en ? 1 : 0;
+  const map = useMemo(() => guideMap(active, en), [active, en]);
+  const step = steps[active];
+  return <section id="about-guide" className="map-guide" aria-labelledby="map-guide-heading">
+    <header className="map-guide-heading"><h2 id="map-guide-heading">{en ? 'Field mapping guide' : '田野调查制图指南'}</h2></header>
+    <div className="guide-workbench">
+      <nav aria-label={en ? 'Workflow' : '制图流程'}>
+        {phases.map((phase) => <section className="guide-branch" key={phase.name[0]}>
+          <h3>{phase.name[locale]}</h3>
+          <ul>{phase.steps.map((item) => <li key={item.title[0]}>
+            <button type="button" aria-current={step === item ? 'step' : undefined} onClick={() => setActive(steps.indexOf(item))}>{item.title[locale]}</button>
+          </li>)}</ul>
+        </section>)}
+      </nav>
+      <div className="guide-workspace">
+        <AmapMap className="guide-live-map" mapData={map} poiEnabled={false} basemapHotspots={false} />
+        <div className="guide-instruction" aria-live="polite"><h3>{active + 1}. {step.title[locale]}</h3><p>{step.body[locale]}</p></div>
+        <div className="guide-step-actions">
+          <button type="button" disabled={active === 0} onClick={() => setActive(active - 1)}><ChevronLeft size={15}/>{en ? 'Previous' : '上一步'}</button>
+          {active < steps.length - 1 ? <button type="button" onClick={() => setActive(active + 1)}>{en ? 'Next' : '下一步'}<ChevronRight size={15}/></button> : onCreate && <button type="button" onClick={onCreate}>{t('library.createMap')}<ArrowRight size={15}/></button>}
+        </div>
       </div>
-    </section>
-  );
+    </div>
+  </section>;
 }

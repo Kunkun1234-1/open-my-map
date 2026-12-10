@@ -224,12 +224,23 @@ function validateDetailBlocks(value, featureId = null) {
     if (!detailBlockIdPattern.test(blockId)) throw httpError('图文详情内容块 id 格式无效');
     if (ids.has(blockId)) throw httpError('图文详情内容块 id 不能重复');
     ids.add(blockId);
+    if (block.type === 'divider') {
+      if (!['solid', 'dashed'].includes(block.line)) throw httpError('分割线样式无效');
+      const canvas = readFeatureDetailCanvasPosition(block.canvas);
+      if (Object.hasOwn(block, 'canvas') && !canvas) throw httpError('分割线位置无效');
+      return { id: blockId, type: 'divider', line: block.line, ...(canvas ? { canvas } : {}) };
+    }
     if (block.type === 'text') {
       if (typeof block.text !== 'string') throw httpError('文字内容块必须包含 text');
       if (block.text.length > MAX_DETAIL_TEXT_LENGTH) throw httpError(`单个文字内容块不能超过 ${MAX_DETAIL_TEXT_LENGTH} 个字符`);
       const canvas = readFeatureDetailCanvasPosition(block.canvas);
       if (Object.hasOwn(block, 'canvas') && !canvas) throw httpError('文字内容块画布位置无效');
       const result = { id: blockId, type: 'text', text: block.text, ...validateDetailFormat(block, detailTextOptions), ...(canvas ? { canvas } : {}) };
+      for (const field of ['color', 'background']) {
+        if (!Object.hasOwn(block, field)) continue;
+        if (typeof block[field] !== 'string' || !/^#[0-9a-f]{6}$/i.test(block[field])) throw httpError('文字或背景颜色无效');
+        result[field] = block[field];
+      }
       if (Object.hasOwn(block, 'runs')) {
         if (!Array.isArray(block.runs) || block.runs.length > MAX_DETAIL_TEXT_RUNS) {
           throw httpError(`文字内容块格式不能超过 ${MAX_DETAIL_TEXT_RUNS} 段`);

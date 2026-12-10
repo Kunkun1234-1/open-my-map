@@ -29,6 +29,7 @@
 .profile-details-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
 .profile-field-full { grid-column: 1 / -1; }
 .profile-security-fields { display: grid; gap: 18px; }
+.profile-current-password { display: grid; gap: 6px; }
 .profile-form-intro { min-height: 100px; box-sizing: border-box; }
 .profile-form-actions { margin-top: auto; border-top: 1px solid var(--paper-rule); padding-top: 18px; display: flex; justify-content: flex-end; }
 .profile-form-actions .profile-primary-button { min-width: 112px; min-height: 40px; margin: 0; }

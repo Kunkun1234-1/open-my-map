@@ -290,3 +290,11 @@
   .feature-detail-format-controls { gap: 3px; padding-inline-start: 4px; }
   .detail-format-group button { width: 27px; height: 30px; }
 }
+
+.feature-detail-menu { max-height: min(50dvh, 380px); overflow: auto; }
+.detail-paragraph-options { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; margin: 0; border: 1px solid var(--paper-rule); }
+.detail-paragraph-options legend, .detail-paragraph-options label { font-size: 12px; }
+.detail-paragraph-options label { display: grid; gap: 3px; }
+.detail-paragraph-options input[type="color"] { width: 100%; height: 32px; }
+.detail-divider-select { width: 100%; padding: 8px; border: 0; background: transparent; }
+.feature-detail-canvas-card.is-divider { padding-block: 5px; cursor: grab; touch-action: none; }

@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, BringToFront, ChevronDown, Ellipsis, ImagePlus, Images, Italic, LayoutTemplate, LoaderCircle, Magnet, MapPin, SendToBack, Trash2, Type, Underline, X } from 'lucide-react';
-import { detailFontSizes, featureDetailFontSize, featureDetailTextStyle, featureDetailImageStyle, getFeatureDetailBlocks, getFeatureDetailCanvasCards, removeDetailCard, hasFeatureDetailCanvas } from '../../../shared/feature-details.js';
+import { detailParagraphFormat, detailTextOptions, detailFontSizes, featureDetailFontSize, featureDetailTextStyle, featureDetailImageStyle, getFeatureDetailBlocks, getFeatureDetailCanvasCards, removeDetailCard, hasFeatureDetailCanvas } from '../../../shared/feature-details.js';
+import { validateMediaSelection } from '../FeatureMediaGallery.jsx';
 import FeatureDetailCanvasCard from './FeatureDetailCanvasCard.jsx';
 import './feature-detail-editor.css';
 
@@ -273,7 +274,7 @@ function moveTextToIndex(items, payload, insertionIndex) {
   if (remainingRuns.length) copy[sourceIndex] = { ...source, text: remainingRuns.map((run) => run.text).join(''), runs: remainingRuns };
   else copy.splice(sourceIndex, 1);
   const target = Math.max(0, Math.min(copy.length, insertionIndex - (!remainingRuns.length && sourceIndex < insertionIndex ? 1 : 0)));
-  copy.splice(target, 0, { ...newText(selectedRuns.map((run) => run.text).join(''), selectedRuns), size: source.size, align: source.align });
+  copy.splice(target, 0, { ...newText(selectedRuns.map((run) => run.text).join(''), selectedRuns), ...detailParagraphFormat(source) });
   return copy;
 }
 
@@ -308,7 +309,7 @@ function moveImageAtOffset(items, payload, target, offset) {
   const moved = moveImageToIndex(items, payload.blockId, payload.imageIndex, index + 1);
   if (moved === items || moved.length >= MAX_BLOCKS) return items;
   const runs = normalizedRuns(target);
-  const right = replaceRuns({ ...newText(), size: target.size, align: target.align }, sliceRuns(runs, offset, target.text.length));
+  const right = replaceRuns({ ...newText(), ...detailParagraphFormat(target) }, sliceRuns(runs, offset, target.text.length));
   const nextIndex = moved.findIndex((block) => block.id === target.id);
   return moved.flatMap((block, position) => {
     if (position === nextIndex) return [replaceRuns(block, sliceRuns(runs, 0, offset))];
@@ -320,6 +321,10 @@ function moveImageAtOffset(items, payload, target, offset) {
 function cleanBlocks(blocks, openingBlocks, positions) {
   const openingIntroId = openingBlocks.find((block) => block.type === 'text')?.id;
   return blocks.flatMap((block) => {
+    if (block.type === 'divider') {
+      const canvas = positions?.get(block.id);
+      return [{ id: block.id, type: 'divider', line: block.line, ...(canvas ? { canvas } : {}) }];
+    }
     if (block.type === 'text') {
       const sourceRuns = normalizedRuns(block);
       const raw = sourceRuns.map((run) => run.text).join('');
@@ -328,7 +333,7 @@ function cleanBlocks(blocks, openingBlocks, positions) {
       const start = value ? raw.indexOf(value) : 0;
       const cleanRuns = value ? sliceRuns(sourceRuns, start, start + value.length) : [];
       const canvas = positions?.get(block.id);
-      return [{ id: block.id, type: 'text', text: value, size: block.size, align: block.align, ...(cleanRuns.some((run) => run.bold || run.italic || run.underline) ? { runs: cleanRuns } : {}), ...(canvas ? { canvas } : {}) }];
+      return [{ id: block.id, type: 'text', text: value, ...detailParagraphFormat(block), ...(cleanRuns.some((run) => run.bold || run.italic || run.underline) ? { runs: cleanRuns } : {}), ...(canvas ? { canvas } : {}) }];
     }
     const images = block.images.slice(0, 2).map((image, index) => {
       const width = clampWidth(image.width);
@@ -340,7 +345,7 @@ function cleanBlocks(blocks, openingBlocks, positions) {
 }
 
 function putCanvasPositions(items, positions) {
-  return items.map((item) => item.type === 'text'
+  return items.map((item) => item.type !== 'images'
     ? { ...item, canvas: positions.get(item.id) ?? item.canvas }
     : { ...item, images: item.images.map((image, index) => ({ ...image, canvas: positions.get(`${item.id}:${index}`) ?? image.canvas })) });
 }
@@ -470,6 +475,37 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', compactTools
       setNotice(text(`已上传并插入 ${inserted.length} 张照片`, `${inserted.length} photo${inserted.length === 1 ? '' : 's'} uploaded and inserted`));
     } catch (uploadError) { setError(uploadError.message); }
     finally { setUploading(false); }
+  };
+
+  const importWord = async (file) => {
+    if (!file || busy || uploading) return;
+    setUploading(true);
+    setNotice('');
+    setError('');
+    moreRef.current.open = false;
+    try {
+      const { readWordDocument } = await import('./import-word.js');
+      const { entries, files } = await readWordDocument(file, lang, MAX_BLOCKS - blocks.length);
+      validateMediaSelection(files, attachments.length, lang);
+      const media = files.length ? await onUpload(files) : attachments;
+      setAttachments(media);
+      const added = entries.map((entry) => {
+        if (entry.type === 'text') return { ...entry, id: makeId() };
+        const photo = media.find((item) => item.original_name === entry.file.name);
+        if (!photo) throw new Error(text('无法匹配 Word 内的图片。', 'Unable to match an embedded photo.'));
+        return newImage(photo.id);
+      });
+      setBlocks((items) => {
+        const index = items.findIndex((block) => block.id === selectedBlockId);
+        const at = index < 0 ? items.length : index + 1;
+        return [...items.slice(0, at), ...added, ...items.slice(at)];
+      });
+      setSelectedBlockId(added[0].id);
+      setSelectedImageKey(added[0].type === 'images' ? `${added[0].id}:0` : null);
+      setNotice(text(`已导入 ${added.length} 个内容块，点击保存应用。`, `Imported ${added.length} blocks. Save to apply.`));
+    } catch (error) {
+      setError(text('Word 导入失败。', 'Word import failed. ') + error.message);
+    } finally { setUploading(false); }
   };
 
   const save = async () => {
@@ -765,6 +801,11 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', compactTools
     </figure>;
   };
 
+  const setFormat = (field, value) => update(selectedBlock.id, (block) => ({ ...block, [field]: value }));
+  const dividerControl = selectedBlock?.type === 'divider' && <select aria-label={text('分割线样式', 'Divider style')} value={selectedBlock.line}
+    onChange={(event) => setFormat('line', event.target.value)}>
+    <option value="solid">{text('实线', 'Solid')}</option><option value="dashed">{text('虚线', 'Dashed')}</option>
+  </select>;
   const alignmentTools = selectedBlock?.type === 'text' && (
     <div className="detail-format-group">
       {[[AlignLeft, 'left', text('文字左对齐', 'Align left')], [AlignCenter, 'center', text('文字居中', 'Align center')], [AlignRight, 'right', text('文字右对齐', 'Align right')]].map(([Icon, align, label]) =>
@@ -862,7 +903,7 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', compactTools
         </label>
 
         {selectedBlock && <div className="feature-detail-format-controls" role="group"
-          aria-label={selectedImage ? text('照片格式', 'Photo format') : text('文字格式', 'Text format')}>
+          aria-label={selectedImage ? text('照片格式', 'Photo format') : selectedBlock.type === 'divider' ? text('分割线', 'Divider') : text('文字格式', 'Text format')}>
           {selectedBlock?.type === 'text' ? <>
             <select aria-label={text('字号', 'Font size')} title={text('字号', 'Font size')} value={featureDetailFontSize(selectedBlock.size)}
               onChange={(event) => {
@@ -888,18 +929,35 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', compactTools
               onChange={(event) => updateImage(selectedBlock.id, selectedImageIndex, { fit: event.target.value })}>
               <option value="cover">{text('裁切填满', 'Crop to fill')}</option><option value="contain">{text('完整显示', 'Fit inside')}</option>
             </select> : null}
-          </> : null}
+          </> : dividerControl}
           <div className="detail-format-group">
             <button type="button" aria-label={text('删除选中内容', 'Delete selected content')} title={text('删除选中内容', 'Delete selected content')} onClick={deleteSelection}><Trash2 size={15} /></button>
           </div>
         </div>}
         {!compactTools && layoutTools}
-        {compactTools || layerTools || unused.length || photoLayoutTools ? <details className="feature-detail-more" ref={moreRef}>
+        <details className="feature-detail-more" ref={moreRef}>
           <summary className="feature-detail-tool" aria-label={text('更多工具', 'More tools')} title={text('更多工具', 'More tools')}><Ellipsis size={18} /></summary>
           <div className="feature-detail-menu">
             {compactTools && layoutTools}
             {compactTools && alignmentTools}
             {layerTools}
+            {selectedBlock?.type === 'text' && <fieldset className="detail-paragraph-options"><legend>{text('段落格式', 'Paragraph format')}</legend>
+              <label>{text('字体', 'Font')}<select aria-label={text('字体', 'Font')} value={selectedBlock.font || ''} onChange={(event) => setFormat('font', event.target.value || undefined)}>
+                <option value="">{text('默认', 'Default')}</option><option value="sans">{text('黑体', 'Sans serif')}</option><option value="serif">{text('宋体', 'Serif')}</option><option value="mono">{text('等宽', 'Monospace')}</option>
+              </select></label>
+              {[['color', text('文字颜色', 'Text color'), '#141413'], ['background', text('背景色', 'Background'), '#f8f6f1']].map(([field, label, fallback]) =>
+                <label key={field}>{label}<input type="color" value={selectedBlock[field] || fallback} onChange={(event) => setFormat(field, event.target.value)} /></label>)}
+              {[['lineHeight', text('行距', 'Line spacing'), '×'], ['lineWidth', text('行宽', 'Line width'), '%']].map(([field, label, unit]) =>
+                <label key={field}>{label}<select aria-label={label} value={selectedBlock[field] || ''} onChange={(event) => setFormat(field, Number(event.target.value) || undefined)}>
+                  <option value="">{text('自动', 'Auto')}</option>{detailTextOptions[field].map(n => <option key={n} value={n}>{n}{unit}</option>)}
+                </select></label>)}
+              <button type="button" onClick={() => update(selectedBlock.id, (block) => ({ ...block, font: undefined, color: undefined, background: undefined, lineHeight: undefined, lineWidth: undefined }))}>{text('重置段落外观', 'Reset paragraph appearance')}</button>
+            </fieldset>}
+            <button type="button" disabled={blocks.length >= MAX_BLOCKS} onClick={() => { insertAtSelection({ id: makeId(), type: 'divider', line: 'solid' }); moreRef.current.open = false; }}>{text('插入分割线', 'Insert divider')}</button>
+            <label className="feature-detail-tool feature-detail-native-tool">{text('导入 Word 文档 (.docx)', 'Import Word document (.docx)')}
+              <input type="file" accept=".docx" aria-label={text('导入 Word 文档', 'Import Word document')} disabled={busy || uploading || blocks.length >= MAX_BLOCKS}
+                onChange={(event) => { const file = event.target.files[0]; event.target.value = ''; importWord(file); }} />
+            </label>
             {unused.length ? <select value="" disabled={blocks.length >= MAX_BLOCKS} aria-label={text('插入已有照片', 'Insert an existing photo')}
               onChange={(event) => {
                 if (event.currentTarget.value) insertAtSelection(newImage(event.currentTarget.value));
@@ -910,20 +968,21 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', compactTools
             </select> : null}
             {photoLayoutTools}
           </div>
-        </details> : null}
+        </details>
       </div>
       <span className={`feature-detail-feedback${error ? ' is-error' : ''}`} role={error ? 'alert' : 'status'}>{error || notice || (uploading
-        ? text('照片正在上传…', 'Uploading photos…') : '')}</span>
+        ? text('正在处理文件…', 'Processing files…') : '')}</span>
       <section className="feature-detail-word-panel" aria-busy={busy || uploading} inert={busy || uploading ? true : undefined}>
         <article className="feature-detail-document" aria-label={text('详情正文', 'Detail document')}>
           {canvasMode ? <div className="feature-detail-canvas is-editing" aria-label={text('自由画布', 'Free canvas')}>
             {canvasCards.map((card, index) => {
               const isText = card.block.type === 'text';
-              const selected = isText ? selectedBlockId === card.block.id : selectedImageKey === card.key;
+              const selected = card.block.type === 'images' ? selectedImageKey === card.key : selectedBlockId === card.block.id;
               return <FeatureDetailCanvasCard key={card.key} card={card} selected={selected} snapEnabled={snapEnabled} onSelect={selectCanvasCard} onCommit={moveCanvasCard}
                 onClickText={(x, y) => textEditorRefs.current.get(card.block.id)?.focusAt(x, y)}
-                label={isText ? text('文字框', 'Text box') : text('照片', 'Photo')}>
-                {isText ? renderTextEditor(card.block, index) : (resizeEdges) => renderCanvasPhoto(card, selected, resizeEdges)}
+                label={isText ? text('文字框', 'Text box') : card.block.type === 'divider' ? text('分割线', 'Divider') : text('照片', 'Photo')}>
+                {isText ? renderTextEditor(card.block, index) : card.block.type === 'divider'
+                  ? <hr className="feature-detail-divider" style={{ borderTopStyle: card.block.line }} /> : (resizeEdges) => renderCanvasPhoto(card, selected, resizeEdges)}
               </FeatureDetailCanvasCard>;
             })}
             {!blocks.length ? <button type="button" className="feature-detail-empty-document" onClick={addText}>{text('添加第一个文字框', 'Add your first text box')}</button> : null}
@@ -940,8 +999,8 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', compactTools
                 const indexAfterMove = event.key === 'ArrowUp' ? index - 1 : index + 2;
                 setBlocks((items) => moveBlockToIndex(items, block.id, indexAfterMove));
               }}>
-              {block.type === 'text' ? <>
-                {renderTextEditor(block, index)}
+              {block.type !== 'images' ? <>
+                {block.type === 'text' ? renderTextEditor(block, index) : <button type="button" className="detail-divider-select" aria-label={text('选择分割线', 'Select divider')} onClick={() => { setSelectedBlockId(block.id); setSelectedImageKey(null); }}><span className="feature-detail-divider" style={{ borderTopStyle: block.line }} /></button>}
                 {CONTENT_EDGES.map((edge) => <span key={edge} className={`feature-detail-edge text-edge edge-${edge}`} data-text-edge={edge} aria-hidden="true"
                   onPointerDown={(event) => { setSelectedImageKey(null); startBlockDrag(event, block.id); }}
                   onPointerMove={moveBlockDrag} onPointerUp={endBlockDrag} onPointerCancel={endBlockDrag} />)}

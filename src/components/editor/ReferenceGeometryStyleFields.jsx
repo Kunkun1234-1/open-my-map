@@ -7,6 +7,17 @@ const COLOR_ROWS = [
   '#f48fb1', '#f28b82', '#ffcc80', '#ffe082', '#ffff8d', '#e6ee9c', '#c5e1a5', '#80cbc4', '#b2ebf2', '#a0c3ff', '#9fa8da', '#ce93d8', '#bcaaa4',
 ];
 const GRAYS = ['#bdbdbd', '#757575', '#424242', '#000000'];
+const HUES = [
+  ['玫红','Magenta'], ['红','Red'], ['橙','Orange'], ['琥珀','Amber'], ['黄','Yellow'], ['黄绿','Lime'],
+  ['草绿','Leaf green'], ['青绿','Teal green'], ['青','Cyan'], ['蓝','Blue'], ['靛蓝','Indigo'], ['紫','Purple'], ['棕','Brown'],
+];
+function paletteName(color, lang) {
+  const index = COLOR_ROWS.indexOf(color);
+  if (index < 0) return GRAYS.includes(color) ? (lang === 'en' ? 'Greyscale' : '灰阶') : (lang === 'en' ? 'Custom' : '自定义');
+  const row = Math.floor(index / HUES.length);
+  const hue = HUES[index % HUES.length][lang === 'en' ? 1 : 0];
+  return lang === 'en' ? ['Deep ', '', 'Pale '][row] + hue.toLowerCase() : ['深', '', '浅'][row] + hue;
+}
 const COMMIT_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
 
 function ReferenceSlider({ label, value, minimum = 0, maximum, onChange, onCommit, unit = '', signed = false }) {
@@ -32,14 +43,14 @@ export default function ReferenceGeometryStyleFields({ type, value, onChange, on
   const colors = [...COLOR_ROWS, ...GRAYS];
   const custom = colors.includes(color) ? [] : [color];
   const colorButton = (item) => <button key={item} type="button" style={{ backgroundColor: item }}
-    className={color === item ? 'selected' : ''} aria-label={text(`颜色 ${item}`, `Color ${item}`)} aria-pressed={color === item} title={item.toUpperCase()}
+    className={color === item ? 'selected' : ''} aria-label={`${paletteName(item, lang)} ${item}`} aria-pressed={color === item} title={`${paletteName(item, lang)} · ${item.toUpperCase()}`}
     onClick={() => { const patch = polygon ? { color: item, fillColor: item } : { color: item }; onChange(patch); onCommit(patch); }} />;
   const opacityField = polygon ? 'fillOpacity' : 'opacity';
   const transparency = Math.round((1 - value[opacityField]) * 100);
   const opacityPatch = (next) => ({ [opacityField]: Math.round(100 - next) / 100 });
   return <div className="reference-style-fields">
     <section className="reference-style-colors">
-      <h3>{text('颜色', 'Color')}</h3>
+      <h3>{polygon ? text('区域填充色', 'Area fill') : text('线条颜色', 'Line color')} · {paletteName(color, lang)} <small>{color.toUpperCase()}</small></h3>
       <div className="reference-style-palette" role="group" aria-label={text('图形颜色', 'Shape colors')}>
         {COLOR_ROWS.map(colorButton)}
         <span aria-hidden="true" />
