@@ -1,4 +1,4 @@
-import { ArrowRight } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import AboutMapGuide from './AboutMapGuide.jsx';
 import AboutPageNav from './AboutPageNav.jsx';
 import AboutOpening from './AboutOpening.jsx';
@@ -6,12 +6,40 @@ import './workspace-about.css';
 
 const citationUrl = import.meta.env.VITE_PUBLIC_SITE_URL || 'https://github.com/Kunkun1234-1/open-my-map';
 
-export default function WorkspaceAbout({ t, lang, onNavigate, onMenu, onCreate }) {
+export default function WorkspaceAbout({ t, lang, onMenu, onCreate }) {
   const text = (zh, en) => lang === 'en' ? en : zh;
+  const copy = (key) => t(`dashboard.aboutPage.${key}`);
+  const introRef = useRef(null);
+  useEffect(() => {
+    const intro = introRef.current;
+    const observer = new IntersectionObserver(([entry]) => {
+      intro.classList.toggle('is-reading', entry.isIntersecting);
+    }, { threshold: .12 });
+    observer.observe(intro);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <article className="workspace-about" aria-labelledby="workspace-about-heading">
       <AboutPageNav t={t} lang={lang} onMenu={onMenu} />
       <AboutOpening t={t} lang={lang} />
+      <section className="about-manifesto" ref={introRef} aria-labelledby="about-intro-heading">
+        <div className="about-manifesto-spread">
+          <h2 id="about-intro-heading">{copy('title').split('\n').map((line) => (
+            <span key={line}><b>{line}</b></span>
+          ))}</h2>
+          <figure className="about-drawing">
+            <img src="/images/about/drawing-a-route.webp" alt={text('在纸质地图上描画路线', 'Tracing a route on a paper map')} width="1536" height="1024" loading="lazy" />
+            <svg viewBox="0 0 760 507" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              <path pathLength="1" d="M283 338 C300 330 318 340 330 331 C342 323 337 297 353 282 Q360 277 365 272" />
+              <circle cx="283" cy="338" r="3.2" />
+            </svg>
+          </figure>
+          <div className="about-manifesto-note">
+            <p>{copy('intro')}</p>
+          </div>
+        </div>
+      </section>
       <AboutMapGuide lang={lang} t={t} onCreate={onCreate} />
       <section id="about-manifesto" className="about-research">
         <h2>{text('关于我们', 'About us')}</h2>
@@ -25,10 +53,7 @@ export default function WorkspaceAbout({ t, lang, onNavigate, onMenu, onCreate }
           <h3>{text('版权说明', 'Terms of use')}</h3>
           <p>{text('本工具对外免费使用。使用时请按以下格式引用，不得用于商业用途。因服务器空间有限，若后续使用者过多，可能会设置使用限制。', 'This tool is free to use for non-commercial purposes. Please cite it as shown below. Usage limits may be introduced if demand exceeds available server capacity.')}</p>
           <p className="about-citation">Wang, L, &amp; Wang, K (2026). <i>Map Stories.</i> <a href={citationUrl}>{citationUrl}</a></p>
-          <div className="about-manifesto-links">
-            <a href="#about-guide">{t('dashboard.aboutPage.guide.link')}</a>
-            <button type="button" className="about-library" onClick={() => onNavigate('maps')}>{t('dashboard.aboutPage.openMaps')}<ArrowRight size={16} /></button>
-          </div>
+          <p className="about-guide-return"><a href="#about-guide">{t('dashboard.aboutPage.guide.link')}</a></p>
         </div>
       </section>
     </article>

@@ -607,7 +607,7 @@ export default function MapLibrary() {
             />
           ) : null}
           {isAbout ? (
-            <WorkspaceAbout t={t} lang={lang} onNavigate={changeSection} onMenu={() => setSidebarOpen(true)}
+            <WorkspaceAbout t={t} lang={lang} onMenu={() => setSidebarOpen(true)}
               onCreate={canCreateInProject && !loading ? openCreateMap : undefined} />
           ) : null}
           {!isHome && !isProjects && !isAbout ? (

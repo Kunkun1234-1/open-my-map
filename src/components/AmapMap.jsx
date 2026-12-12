@@ -178,17 +178,18 @@ function overlaySignature(feature, layer, selected) {
   ]);
 }
 
-function overlayOptions(feature, layer, selected) {
+function overlayOptions(feature, layer, selected, renderPointMarker) {
   const color = featureColor(feature, layer);
   if (feature.type === 'Point') {
+    const marker = renderPointMarker?.(feature);
     return {
       position: geometryDisplayPath(feature.geometry),
-      anchor: 'bottom-center',
-      content: pinElement(color, selected, false, featureIcon(feature, layer)),
+      anchor: marker ? 'center' : 'bottom-center',
+      content: marker || pinElement(color, selected, false, featureIcon(feature, layer)),
       title: feature.name,
       opacity: styleNumber(feature, layer, 'opacity', 1, 0, 1),
       zIndex: selected ? 320 : 200,
-      bubble: false,
+      bubble: Boolean(marker),
     };
   }
   if (feature.type === 'LineString') {
@@ -212,6 +213,7 @@ function overlayOptions(feature, layer, selected) {
     strokeColor: color,
     strokeWeight: styleNumber(feature, layer, 'weight', 3, 0, 48),
     strokeOpacity: styleNumber(feature, layer, 'opacity', .92, 0, 1),
+    strokeStyle: feature.style?.strokeStyle === 'dashed' ? 'dashed' : 'solid',
     fillColor: feature.style?.fillColor || layer.style?.fillColor || color,
     fillOpacity: styleNumber(feature, layer, 'fillOpacity', .28, 0, 1),
     zIndex: selected ? 120 : 90,
@@ -220,8 +222,8 @@ function overlayOptions(feature, layer, selected) {
   };
 }
 
-function createFeatureOverlay(AMap, map, feature, layer, selected, handlers) {
-  const options = overlayOptions(feature, layer, selected);
+function createFeatureOverlay(AMap, map, feature, layer, selected, handlers, renderPointMarker) {
+  const options = overlayOptions(feature, layer, selected, renderPointMarker);
   const overlay = feature.type === 'Point'
     ? new AMap.Marker(options)
     : feature.type === 'LineString'
@@ -235,8 +237,8 @@ function createFeatureOverlay(AMap, map, feature, layer, selected, handlers) {
   return overlay;
 }
 
-function updateFeatureOverlay(record, feature, layer, selected) {
-  const options = overlayOptions(feature, layer, selected);
+function updateFeatureOverlay(record, feature, layer, selected, renderPointMarker) {
+  const options = overlayOptions(feature, layer, selected, renderPointMarker);
   if (feature.type === 'Point') {
     record.overlay.setPosition(options.position);
     record.overlay.setContent(options.content);
@@ -477,9 +479,11 @@ export default function AmapMap({
   draftFeature = null,
   draftPoints = [],
   hoverPoint = null,
+  nativeLineTaps = false,
   mapData,
   markerColor = DEFAULT_COLOR,
   markerIcon = 'pin',
+  renderPointMarker,
   measurementPoints = [],
   measurementClosed = false,
   onCandidateClick,
@@ -555,6 +559,7 @@ export default function AmapMap({
   callbacksRef.current = {
     activeTool,
     editable,
+    nativeLineTaps,
     onCandidateClick,
     onContextMenu,
     onPoiSelect,
@@ -746,8 +751,12 @@ export default function AmapMap({
         reportView();
       });
       map.on('dragstart', () => { controllerRef.current?.cancelFocusMotion(); viewSource = 'user'; });
+      const usesNativeDrawingTap = () => {
+        const { activeTool, nativeLineTaps } = callbacksRef.current;
+        return activeTool === 'polygon' || (activeTool === 'line' && nativeLineTaps);
+      };
       map.on('click', (event) => {
-        if (SHAPE_TOOLS.includes(callbacksRef.current.activeTool)) return;
+        if (usesNativeDrawingTap() || SHAPE_TOOLS.includes(callbacksRef.current.activeTool)) return;
         if (Date.now() < suppressClickUntil || event?.originEvent?.target?.closest?.('.map-engine-handle')) return;
         callbacksRef.current.onMapClick?.(storagePoint(event.lnglat), event.originEvent || event.originalEvent);
       });
@@ -806,7 +815,7 @@ export default function AmapMap({
       const cancelShapeDrag = () => endShapeDrag(null, true);
       cancelShapeDragRef.current = cancelShapeDrag;
       const nativeShapeClick = (event) => {
-        if (callbacksRef.current.activeTool !== 'polygon' || event.target?.closest?.('.map-engine-handle, .amap-native-info-window')) return;
+        if (!usesNativeDrawingTap() || event.target?.closest?.('.map-engine-handle, .amap-native-info-window')) return;
         // A moving draft overlay may replace the SDK's mousedown hit target.
         // Use the native tap to place a vertex, independent of that hit test.
         event.stopPropagation();
@@ -832,7 +841,7 @@ export default function AmapMap({
       const pointerDown = (event) => {
         controllerRef.current?.cancelFocusMotion();
         shapeTap = false;
-        shapePointer = SHAPE_TOOLS.includes(callbacksRef.current.activeTool) && event.isPrimary !== false && event.button === 0 && !event.target?.closest?.('.map-engine-handle, .amap-native-info-window')
+        shapePointer = usesNativeDrawingTap() && event.isPrimary !== false && event.button === 0 && !event.target?.closest?.('.map-engine-handle, .amap-native-info-window')
           ? { x: event.clientX, y: event.clientY, id: event.pointerId, moved: false } : null;
         viewSource = 'user';
         cancelPress();
@@ -1066,11 +1075,11 @@ export default function AmapMap({
           mouseover: showTooltip,
           mousemove: showTooltip,
           mouseout: () => tooltipRef.current?.hide(),
-        });
+        }, renderPointMarker);
         record = { overlay, signature, type: feature.type };
         overlayRegistryRef.current.set(featureId, record);
       } else if (record.signature !== signature) {
-        updateFeatureOverlay(record, feature, layer, selected);
+        updateFeatureOverlay(record, feature, layer, selected, renderPointMarker);
         record.signature = signature;
       }
     }
@@ -1080,7 +1089,7 @@ export default function AmapMap({
       map.remove(record.overlay);
       overlayRegistryRef.current.delete(featureId);
     }
-  }, [mapData, ready, selectedFeatureId]);
+  }, [mapData, ready, renderPointMarker, selectedFeatureId]);
 
   useEffect(() => {
     if (!ready || !mapRef.current || !amapRef.current) return;
