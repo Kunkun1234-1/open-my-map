@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   Bell,
   Check,
-  ChevronDown,
   Folder,
   Grid2X2,
   List,
@@ -27,6 +26,7 @@ import LibrarySortMenu from './library/LibrarySortMenu.jsx';
 import LibraryHero from './library/LibraryHero.jsx';
 import HomeOverview from './library/HomeOverview.jsx';
 import WorkspaceAbout from './library/WorkspaceAbout.jsx';
+import MapFormFields from './library/MapFormFields.jsx';
 import LibraryDialog from './library/LibraryDialog.jsx';
 import MapsTable from './library/MapsTable.jsx';
 import ProjectMembers from './library/ProjectMembers.jsx';
@@ -409,16 +409,18 @@ export default function MapLibrary() {
     setDialog(next);
     setSidebarOpen(false);
   };
-  const openCreateMap = () => {
+  const openCreateMap = (guideName) => {
     if (!canCreateInProject) return;
+    const name = isAbout && typeof guideName === 'string' ? guideName : '';
     if (!editableProjects.length) {
+      if (isAbout) setMapForm({ name, projectId: '' });
       openDialog('project');
       return;
     }
     const project =
       editableProjects.find((item) => item.id === selectedProjectId) ||
       editableProjects[0];
-    setMapForm({ name: '', projectId: String(project.id) });
+    setMapForm({ name, projectId: String(project.id) });
     openDialog('map');
   };
   const submitDialog = async (event) => {
@@ -432,14 +434,19 @@ export default function MapLibrary() {
           description: projectForm.description.trim(),
         });
         await loadLibrary();
-        chooseProject(project.id);
         setProjectForm({ name: '', description: '' });
+        if (isAbout) {
+          setMapForm(current => ({ ...current, projectId: String(project.id) }));
+          openDialog('map');
+          return;
+        }
+        chooseProject(project.id);
       } else if (dialog === 'map') {
         const map = await api.createMap({
           name: mapForm.name.trim(),
           projectId: Number(mapForm.projectId),
         });
-        navigate(`/maps/${map.id}`);
+        navigate(`/maps/${map.id}`, isAbout ? { state: { shennanGuide: true } } : undefined);
       } else if (dialog === 'invite' && selectedProject) {
         await api.inviteProjectMember(selectedProject.id, {
           email: inviteForm.email.trim(),
@@ -607,8 +614,7 @@ export default function MapLibrary() {
             />
           ) : null}
           {isAbout ? (
-            <WorkspaceAbout t={t} lang={lang} onNavigate={changeSection} onMenu={() => setSidebarOpen(true)}
-              onCreate={canCreateInProject && !loading ? openCreateMap : undefined} />
+            <WorkspaceAbout t={t} lang={lang} onMenu={() => setSidebarOpen(true)} />
           ) : null}
           {!isHome && !isProjects && !isAbout ? (
             <section
@@ -925,40 +931,7 @@ export default function MapLibrary() {
                 </label>
               </>
             ) : dialog === 'map' ? (
-              <>
-                <label>
-                  {t('dashboard.newMapName')}
-                  <input
-                    autoFocus
-                    required
-                    maxLength={120}
-                    value={mapForm.name}
-                    onChange={(event) =>
-                      setMapForm({ ...mapForm, name: event.target.value })
-                    }
-                    placeholder={t('dashboard.mapNamePlaceholder')}
-                  />
-                </label>
-                <label>
-                  {t('dashboard.chooseProject')}
-                  <span className="dashboard-project-select">
-                    <select
-                      aria-label={t('dashboard.chooseProject')}
-                      value={mapForm.projectId}
-                      onChange={(event) =>
-                        setMapForm({ ...mapForm, projectId: event.target.value })
-                      }
-                    >
-                      {editableProjects.map((project) => (
-                        <option key={project.id} value={project.id}>
-                          {project.name}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown size={14} aria-hidden="true" />
-                  </span>
-                </label>
-              </>
+              <MapFormFields mapForm={mapForm} setMapForm={setMapForm} editableProjects={editableProjects} />
             ) : (
               <>
                 <label>

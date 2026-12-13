@@ -129,7 +129,7 @@ export function viewportPadding(container) {
   const height = mapRect.height ?? mapRect.bottom - mapRect.top;
   if (!(width > 0 && height > 0)) return padding;
   const root = container.closest?.('.editor-page, .public-map-page, .preview-editor-page') || container.parentElement || container;
-  const selector = '.editor-sidebar, .public-view-panel';
+  const selector = '.editor-sidebar, .public-view-panel, .field-guide';
   const panels = root.querySelectorAll ? Array.from(root.querySelectorAll(selector)) : [root.querySelector?.(selector)].filter(Boolean);
   const getStyle = container.ownerDocument?.defaultView?.getComputedStyle;
   const gap = 16;
@@ -148,12 +148,19 @@ export function viewportPadding(container) {
     // Test actual rendered placement, so a translated-offscreen mobile drawer
     // reserves no space. A wide panel docked in the lower map is a bottom sheet.
     const mobile = width <= 760;
+    if (panel.classList?.contains('field-guide')) {
+      if (panel.getAttribute?.('data-collapsed') === 'true') continue;
+      if (mobile) padding[1] = Math.max(padding[1], mapRect.bottom - top + gap);
+      else padding[3] = Math.max(padding[3], mapRect.right - left + gap);
+      continue;
+    }
     const bottomSheet = mobile && right - left >= width * 0.65
       && top > mapRect.top + height * 0.2 && panelRect.bottom >= mapRect.bottom - 40;
     if (bottomSheet) padding[1] = Math.max(padding[1], mapRect.bottom - top + gap);
     else if (left <= mapRect.left + 40) padding[2] = Math.max(padding[2], right - mapRect.left + gap);
   }
   padding[1] = Math.min(padding[1], Math.max(40, height - padding[0] - 60));
+  padding[3] = Math.min(padding[3], Math.max(60, width - padding[2] - 100));
   padding[2] = Math.min(padding[2], Math.max(40, width - padding[3] - 60));
   return padding.map(Math.ceil);
 }

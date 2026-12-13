@@ -49,3 +49,17 @@ test('collapsed and offscreen panels leave only the default fit-view margins', (
     assert.deepEqual(viewportPadding(mapContainer(mapRect, [ignoredPanel])), [40, 40, 40, 60]);
   }
 });
+
+test('guide examples fit between the layer sidebar and open reference panel', () => {
+  const guide = {
+    ...panel({ left: 1020, top: 140, right: 1360, bottom: 870 }),
+    classList: { contains: name => name === 'field-guide' },
+  };
+  const container = mapContainer(
+    { left: 0, top: 0, right: 1440, bottom: 900, width: 1440, height: 900 },
+    [panel({ left: 0, top: 64, right: 388, bottom: 900 }), guide],
+  );
+  assert.deepEqual(viewportPadding(container), [40, 40, 404, 436]);
+  guide.getAttribute = name => name === 'data-collapsed' ? 'true' : null;
+  assert.deepEqual(viewportPadding(container), [40, 40, 404, 60]);
+});

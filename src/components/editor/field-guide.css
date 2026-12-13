@@ -1,0 +1,48 @@
+.field-guide {
+  position: absolute;
+  right: 80px;
+  bottom: 30px;
+  z-index: 890;
+  max-width: min(340px, 100% - 100px);
+  max-height: calc(100% - 150px);
+  overflow: auto;
+  background: var(--paper-raised);
+  color: var(--paper-ink);
+  border: 1px solid var(--paper-rule);
+  box-shadow: 0 6px 24px #19231b22;
+  font-size: 13px;
+}
+.field-guide header, .field-guide footer { display: flex; align-items: center; justify-content: space-between; }
+.field-guide header { background: #184b40; color: white; }
+.field-guide button { background: transparent; border: 0; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding-inline: 12px; }
+.field-guide button:hover { background: #80847d24; }
+.field-guide header button { outline-offset: -3px; outline-color: white; }
+.field-guide header button:first-child { flex: 1; justify-content: flex-start; }
+.field-guide header button[aria-expanded=false] svg:last-child { transform: rotate(180deg); }
+.field-guide > div { padding: 14px 16px 4px; }
+.field-guide h3 { font: 500 20px/1.35 var(--paper-serif); margin: 0; }
+.field-guide ol { padding-left: 18px; line-height: 1.6; }
+.field-guide li + li { margin-top: 6px; }
+.field-guide li::marker { color: #184b40; }
+.field-guide p { font-size: 12px; color: var(--paper-muted); }
+.field-guide footer { border-top: 1px solid var(--paper-rule); }
+@media (max-width: 760px) {
+  .field-guide { bottom: 56px; right: 10px; max-width: min(320px, 100% - 20px); max-height: min(48dvh, 100% - 175px); }
+  .field-guide header { position: sticky; top: 0; }
+}
+.field-trace { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; container-type: inline-size; }
+.field-trace .history-labels { opacity: .85; }
+.field-guide .field-tools { display: flex; gap: 8px; margin: 12px 0 8px; }
+.field-guide .field-tools button { min-height: 32px; padding-inline: 8px; border: 1px solid var(--paper-rule); }
+.field-years { display: grid; grid-template-columns: repeat(4,1fr); }
+.field-guide .field-years button { padding: 4px; min-height: 29px; font: 13px var(--paper-mono); }
+.field-guide button[aria-pressed=true] { color: white; background: #184b40; }
+.field-guide button.event-reference { justify-content: start; gap: 6px; background: var(--paper-hover); padding: 8px 5px; }
+.field-guide .event-reference > svg { display: none; }
+.field-guide .event-reference img { width: 48px; height: 42px; }
+.field-guide .event-reference b { font-size: 14px; }
+.field-guide .event-reference span:last-child { font-size: 11px; }
+.field-photo { margin: 8px 0; line-height: 1.6; }
+.field-photo img { width: 100%; }
+.field-photo figcaption { font-size: 11px; }
+.field-guide header { position: sticky; top: 0; }

@@ -4,11 +4,14 @@ import { useEffect, useRef } from 'react';
 export default function AboutPageNav({ t, lang, onMenu }) {
   const navRef = useRef(null);
   useEffect(() => {
+    const guide = document.getElementById('about-guide');
     let lastY = Math.max(0, window.scrollY);
     function onScroll() {
       const y = Math.max(0, window.scrollY);
       if (Math.abs(y - lastY) < 6 && y > 0) return;
-      navRef.current.dataset.hidden = String(y > 60 && y > lastY);
+      const bounds = guide?.getBoundingClientRect();
+      const overGuide = bounds && bounds.top < navRef.current.offsetHeight && bounds.bottom > 0;
+      navRef.current.dataset.hidden = String(overGuide || (y > 60 && y > lastY));
       lastY = y;
     }
     window.addEventListener('scroll', onScroll, { passive: true });

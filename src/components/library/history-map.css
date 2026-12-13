@@ -1,0 +1,53 @@
+.history-map {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: clamp(380px, min(36vw, 46vh), 470px);
+  background: #edece3;
+  container-type: inline-size;
+}
+.history-map .history-canvas, .history-labels, .history-offline { position: absolute; inset: 0; }
+.history-offline { display: none; }
+.history-map:has(.history-canvas[data-amap-status=error]) .history-offline,
+.history-map:not(:has(.history-canvas)) .history-offline { display: block; }
+.history-offline .guide-sketch { height: 100%; }
+.history-offline .sketch-sheet { height: 100%; }
+.history-offline > span { position: absolute; top: 10px; left: 12px; padding: 4px 8px; background: #fffbed; font-size: 12px; }
+.history-labels { pointer-events: none; }
+.history-labels > svg { filter: drop-shadow(0 1px 1px #fff); }
+.history-labels .guide-stop {
+  display: grid; justify-items: center; position: absolute; transform: translate(-50%, -50%);
+  pointer-events: auto; background: none; color: var(--pin); padding: 0; border: 0;
+}
+.history-labels .guide-stop > svg { width: min(74px, 92%); filter: drop-shadow(0 1px 1px #fff) drop-shadow(0 0 2px #fff); }
+.history-labels .guide-stop span { max-width: 100%; padding: 5px 7px; font-size: clamp(13px, 1.4cqw, 16px); }
+.history-labels em { font-style: normal; }
+.history-map .history-zoom { position: absolute; top: 12px; right: 12px; display: flex; box-shadow: 0 1px 5px #23372f29; }
+.history-map .history-zoom button {
+  width: 36px; height: 36px; display: grid; place-content: center;
+  color: #20463f; background: #fffdf6; border: 0; padding: 0;
+}
+.history-zoom button + button { border-left: 1px solid #dadcd1; }
+@container (max-width: 790px) {
+  .history-labels .guide-stop > svg { width: min(54px, 88%); }
+  .history-labels .guide-stop span { padding: 3px; font-size: 12px; }
+  .history-labels .guide-stop b { display: block; font-size: 12px; }
+}
+@container (max-width: 460px) {
+  .history-labels .guide-stop em { display: none; }
+}
+.history-map .history-zoom button:hover { background: #e1eadc; }
+.history-zoom select { background: #fffdf6; font: inherit; font-size: 13px; color: var(--pine); border: none; padding: 0 6px; border-right: 1px solid #dadcd1; }
+.history-map a.history-credit {
+  position: absolute; bottom: 0; right: 0; display: block; font-size: 10px; padding: 2px 5px;
+  background: #fffdf5db; text-decoration: none; color: #424c45;
+}
+.history-map a.history-credit:hover { text-decoration: underline; }
+.history-labels span.guide-stop { pointer-events: none; }
+.guide-map .history-labels .guide-stop > svg { width: 45px; }
+.guide-map .history-labels .guide-stop span { font-size: 12px; padding: 3px 6px; }
+@container (max-width: 510px) {
+  .history-map a.history-credit { font-size: 9px; bottom: 22px; }
+  .history-map .atlas-photo-link { max-width: calc(100% - 200px); }
+  .history-map .atlas-photo-link img { display: none; }
+}

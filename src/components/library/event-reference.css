@@ -1,0 +1,19 @@
+button.event-reference {
+  margin-top: 12px; padding: 10px 14px; display: flex; gap: 13px; align-items: center; width: 100%;
+  border: 0; border-left: 3px solid var(--reference); text-align: left;
+  color: var(--reference); background: var(--paper-raised);
+}
+button.event-reference:hover { background: #efeddf; }
+.event-reference > svg { width: 54px; flex: none; }
+.event-reference img { object-fit: cover; width: 80px; height: 55px; }
+.event-reference b { font: 600 16px var(--paper-serif); }
+.event-reference small { display: block; margin-top: 4px; color: var(--paper-muted); font-size: 12px; line-height: 1.5; }
+.event-reference span:last-child { display: flex; align-items: center; flex: none; font-size: 13px; margin-left: auto; }
+.event-reference[aria-expanded=true] span:last-child svg { transform: rotate(180deg); }
+@media(max-width: 1050px) {
+  .event-reference > svg { display: none; }
+  button.event-reference { gap: 9px; padding-inline: 7px; }
+  .event-reference img { width: 64px; height: 48px; }
+  .event-reference b { font-size: 14px; }
+  .event-reference span:last-child { font-size: 12px; }
+}

@@ -23,27 +23,21 @@ function customColumns(layer) {
 }
 
 export function layerCsv(layer) {
-  const columns = customColumns(layer);
-  const fields = [
-    'name',
-    'description',
-    ...columns.map((column) => String(column.name ?? '')),
-    'type',
-    'longitude',
-    'latitude',
-    'geometry',
-  ];
-  const data = (layer?.features || []).map((feature) => {
-    const coordinates = feature?.geometry?.type === 'Point' ? feature.geometry.coordinates : [];
-    return [
-      tableFieldValue(feature, 'name'),
-      tableFieldValue(feature, 'description'),
-      ...columns.map((column) => tableFieldValue(feature, `data:${column.id}`)),
-      String(feature?.type ?? feature?.geometry?.type ?? ''),
-      coordinates?.[0] ?? '',
-      coordinates?.[1] ?? '',
-      JSON.stringify(feature?.geometry ?? null),
-    ];
+  return layersCsv([layer], false);
+}
+
+export function layersCsv(layers, includeLayer = true) {
+  const names = [...new Set(layers.flatMap(layer => customColumns(layer).map(column => column.name)))];
+  const fields = [...(includeLayer ? ['layer'] : []), 'name', 'description', ...names, 'type', 'longitude', 'latitude', 'geometry'];
+  const data = layers.flatMap(layer => {
+    const ids = new Map(customColumns(layer).map(column => [column.name, column.id]));
+    return (layer.features || []).map(feature => {
+      const geometry = feature.geometry;
+      const coords = geometry?.type === 'Point' ? geometry.coordinates : [];
+      return [...(includeLayer ? [layer.name] : []), tableFieldValue(feature, 'name'), tableFieldValue(feature, 'description'),
+        ...names.map(name => ids.has(name) ? tableFieldValue(feature, `data:${ids.get(name)}`) : ''),
+        feature.type ?? geometry?.type ?? '', coords[0] ?? '', coords[1] ?? '', JSON.stringify(geometry ?? null)];
+    });
   });
   return Papa.unparse({ fields, data });
 }

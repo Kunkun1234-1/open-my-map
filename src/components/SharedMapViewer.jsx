@@ -45,7 +45,7 @@ function RecordCard({ feature, layer, selected, onSelect, sequence, draggable, t
   </button>;
 }
 
-export default function SharedMapViewer({ mapData, onExit, onSaveStoryOrder }) {
+export default function SharedMapViewer({ mapData, onExit, onSaveStoryOrder, renderMapFallback, presentLayers = sharedPresentationLayers }) {
   const { lang, t } = useI18n();
   const text = (zh, en) => lang === 'en' ? en : zh;
   const [panelOpen, setPanelOpen] = useState(true);
@@ -69,7 +69,7 @@ export default function SharedMapViewer({ mapData, onExit, onSaveStoryOrder }) {
   const layerChoices = onExit ? mapData.layers : mapData.layers.filter((layer) => layer.visible);
   const layerLabel = text('图层', 'Layers');
   const hasLayerRecords = layerChoices.some((layer) => layer.features.length > 0);
-  const renderedMapData = useMemo(() => ({ ...mapData, ...basemapOverrides, layers: sharedPresentationLayers(layers) }), [mapData, basemapOverrides, layers]);
+  const renderedMapData = useMemo(() => ({ ...mapData, ...basemapOverrides, layers: presentLayers(layers) }), [mapData, basemapOverrides, layers, presentLayers]);
   const records = useMemo(() => orderStoryRecords(layers.flatMap((layer) => layer.visible
     ? layer.features.map((feature) => ({ feature, layer })) : []), story.order), [layers, story.order]);
   const [selectedId, setSelectedId] = useState(() => records[0]?.feature.id ?? null);
@@ -301,6 +301,7 @@ export default function SharedMapViewer({ mapData, onExit, onSaveStoryOrder }) {
     </aside>
 
     <div className={`shared-map-stage${searchOpen ? ' search-active' : ''}${basePickerOpen ? ' basemap-active' : ''}`}>
+      {renderMapFallback?.(renderedMapData, { selectedId, onSelect: feature => selectRecord(feature, true) })}
       <AmapMap className="shared-map-canvas" mapData={renderedMapData} basemapHotspots={false} onReady={(controller) => { mapRef.current = controller; setMapReady(true); }} onFeatureSelect={(feature) => selectRecord(feature, true)} onMapClick={() => { setDetailId(null); setSelectedId(null); setSearchOpen(false); setBasePickerOpen(false); }} selectedFeatureId={selected?.feature.id || null} />
       <button type="button" className="shared-panel-toggle" onClick={() => setPanelOpen((value) => !value)} aria-label={text(panelOpen ? '收起列表' : '展开列表', panelOpen ? 'Hide places' : 'Show places')} title={text(panelOpen ? '收起列表' : '展开列表', panelOpen ? 'Hide places' : 'Show places')} aria-expanded={panelOpen} aria-controls="shared-record-panel">{panelOpen ? <ChevronLeft size={20} /> : <ChevronRight size={20} />}</button>
       <div className="shared-map-actions">

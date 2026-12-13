@@ -131,3 +131,31 @@ test('GeoJSON includes custom display names without overriding reserved properti
     负责人: '张三',
   });
 });
+
+test('CSV import prefers complete lines and polygon rings and reports empty or invalid coordinates', async () => {
+  const { previewImportFile } = await import('../src/utils.js');
+  const geometries = [
+    { type: 'LineString', coordinates: [[0, 0], [2, 2]] },
+    { type: 'Polygon', coordinates: [[[0,0],[4,0],[4,4],[0,0]], [[1,1],[2,1],[2,2],[1,1]]] },
+  ];
+  const layer = { columns: [{ id: 'col_code', name: '编号' }], features: geometries.map(geometry =>
+    ({ name: '调查', geometry, properties: { col_code: '001' } })) };
+  const preview = await previewImportFile(new File([layerCsv(layer) + '\r\n坏坐标,,,,,,'], '调查.csv'));
+  assert.deepEqual(preview.groups[0].features.map(feature => feature.geometry), geometries);
+  assert.equal(preview.groups[0].features[0].attributes['编号'], '001');
+  assert.deepEqual(preview.counts, { Point: 0, LineString: 1, Polygon: 1 });
+  assert.equal(preview.skipped, 1);
+});
+
+test('GeoJSON preserves separate identically named layers, empty schemas and style-name collisions', async () => {
+  const { previewImportFile } = await import('../src/utils.js');
+  const layer = { name: '同名', columns: [{ id: 'col_color', name: 'color' }],
+    features: [{ name: '地点', geometry: { type: 'Point', coordinates: [0, 0] },
+      style: { color: '#222' }, properties: { col_color: '红色' } }] };
+  const file = new File([JSON.stringify(mapToGeoJson({ layers: [layer, { ...layer, features: [] }] }))], 'map.geojson');
+  const preview = await previewImportFile(file);
+  assert.deepEqual(preview.groups.map(group => [group.name, group.fields, group.features.length]),
+    [['同名', ['color'], 1], ['同名', ['color'], 0]]);
+  assert.equal(preview.groups[0].features[0].attributes.color, '红色');
+  assert.equal(preview.groups[0].features[0].style.color, '#222');
+});

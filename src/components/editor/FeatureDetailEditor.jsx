@@ -350,7 +350,7 @@ function putCanvasPositions(items, positions) {
     : { ...item, images: item.images.map((image, index) => ({ ...image, canvas: positions.get(`${item.id}:${index}`) ?? image.canvas })) });
 }
 
-export default function FeatureDetailEditor({ feature, lang = 'zh', compactTools = false, onClose, onSave, onUpload }) {
+export default function FeatureDetailEditor({ feature, lang = 'zh', compactTools = false, onClose, onSave, onUpload, embedded = false }) {
   const text = (zh, en) => lang === 'en' ? en : zh;
   const [name, setName] = useState(feature.name || '');
   const [blocks, setBlocks] = useState(() => getFeatureDetailBlocks(feature));
@@ -379,6 +379,7 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', compactTools
   const textEditorRefs = useRef(new Map());
 
   useEffect(() => {
+    if (embedded) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     closeRef.current?.focus({ preventScroll: true });
@@ -386,7 +387,7 @@ export default function FeatureDetailEditor({ feature, lang = 'zh', compactTools
       document.body.style.overflow = previousOverflow;
       if (openerRef.current?.isConnected) openerRef.current.focus({ preventScroll: true });
     };
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     const id = uploadedPhotoId.current;

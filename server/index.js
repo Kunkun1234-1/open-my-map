@@ -1,3 +1,4 @@
+import { validImportGeometry } from '../shared/import-geometry.js';
 import express from 'express';
 import cors from 'cors';
 import crypto from 'node:crypto';
@@ -1475,6 +1476,60 @@ app.post('/api/layers/:layerId/features', (req, res) => {
   res.status(201).json({ ...map, createdFeatureId: featureId });
 });
 
+app.post('/api/maps/:mapId/import', (req, res) => {
+  const mapId = id(req.params.mapId);
+  if (!assertEditor(req, res, mapId)) return;
+  const map = getMap(mapId);
+  if (!assertFingerprintMatch(req, res, map)) return;
+  const { groups, targetLayerId, fileName, format } = req.body;
+  const target = targetLayerId == null ? null : map.layers.find(layer => layer.id === targetLayerId && layer.kind !== 'directions');
+  if (targetLayerId != null && !target) throw httpError('请选择当前地图的普通图层', 400);
+  if (!Array.isArray(groups) || !groups.length || groups.some(group => !Array.isArray(group?.features) || !Array.isArray(group.fields))) {
+    throw httpError('导入数据格式有误', 400);
+  }
+  const total = groups.reduce((count, group) => count + group.features.length, 0);
+  if (total > 2000) throw httpError('单次最多导入 2000 个要素', 400);
+  const date = now();
+  let position = Math.max(-1, ...map.layers.map(layer => layer.position)) + 1;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const group of groups) {
+      const layerId = target?.id ?? Number(db.prepare(
+        'INSERT INTO layers (map_id, name, visible, position, style_json, created_at, updated_at, version) VALUES (?, ?, 1, ?, ?, ?, ?, 1)'
+      ).run(mapId, String(group.name || '导入图层'), position++, '{"color":"#1a73e8"}', date, date).lastInsertRowid);
+      const columns = JSON.parse(db.prepare('SELECT columns_json FROM layers WHERE id = ?').get(layerId).columns_json || '[]');
+      const byName = new Map(columns.map(column => [column.name.trim().toLowerCase(), column.id]));
+      for (const name of group.fields) {
+        if (typeof name !== 'string') throw httpError('字段名称无效', 400);
+        const key = name.trim().toLowerCase();
+        if (byName.has(key)) continue;
+        const column = { id: `col_${crypto.randomUUID()}`, name };
+        columns.push(column);
+        byName.set(key, column.id);
+      }
+      db.prepare('UPDATE layers SET columns_json = ?, updated_at = ?, version = version + 1 WHERE id = ?')
+        .run(JSON.stringify(validateCustomColumns(columns)), date, layerId);
+      for (const feature of group.features) {
+        if (!validImportGeometry(feature?.geometry)) throw httpError('要素坐标无效', 400);
+        const properties = Object.fromEntries(Object.entries(feature.attributes || {}).map(([key, value]) =>
+          [byName.get(key.trim().toLowerCase()), value]));
+        createFeature(layerId, { name: feature.name, description: feature.description, style: feature.style, geometry: feature.geometry, properties });
+      }
+      db.prepare("INSERT INTO import_jobs (map_id, layer_id, file_name, format, row_count, status, created_at) VALUES (?, ?, ?, ?, ?, 'completed', ?)")
+        .run(mapId, layerId, String(fileName || 'import'), String(format || 'GeoJSON').toUpperCase(), group.features.length, date);
+    }
+    db.prepare('UPDATE maps SET updated_at = ?, version = version + 1 WHERE id = ?').run(date, mapId);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  audit('import', 'map', mapId, `导入 ${total} 个要素`);
+  const updated = getMap(mapId);
+  emitMapOp(mapId, 'map.updated', req.user, { entity: updated, version: updated.version });
+  res.status(201).json(updated);
+});
+
 app.post('/api/layers/:layerId/features/bulk', (req, res) => {
   const layerId = id(req.params.layerId);
   const layer = db.prepare('SELECT * FROM layers WHERE id = ?').get(layerId);
@@ -1966,12 +2021,19 @@ app.delete('/api/admin/imports/:importId', (req, res) => {
 });
 
 if (existsSync(dist)) {
-  app.use(express.static(dist, { maxAge: '1h' }));
+  // Revalidate the HTML shell after rebuilds so it never pins an old bundle.
+  app.use(express.static(dist, {
+    maxAge: '1h',
+    setHeaders(res, file) {
+      if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+    },
+  }));
   const pages = publicPreview
     ? /^\/(?:login|forgot-password|reset-password|me|maps\/\d+|view\/[\w-]+)?\/?$/
     : /.*/;
   app.get(pages, (req, res, next) => {
     if (req.path.startsWith('/api/')) return next();
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(dist, 'index.html'));
   });
 }

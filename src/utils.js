@@ -1,7 +1,10 @@
+import { validImportGeometry } from '../shared/import-geometry.js';
 import Papa from 'papaparse';
+import { MARKER_ICON_IDS } from './components/marker-icons.js';
+import { normalizeLineDirection } from './components/editor/line-direction.js';
 import { kml, gpx } from '@tmcw/togeojson';
 import { normalizeBaseMapKey } from '../shared/base-map.js';
-import { layerCsv, layerCustomGeoJsonProperties } from './table-data.js';
+import { layerCsv, layersCsv, layerCustomGeoJsonProperties } from './table-data.js';
 
 export const AMAP_PROVIDER = '高德地图';
 
@@ -45,47 +48,88 @@ function normalizeFeature(feature, index, lang) {
       fillColor: properties.fillColor || properties.color || colorCycle[index % colorCycle.length],
       fillOpacity: Number(properties.fillOpacity ?? 0.25),
       weight: Number(properties.weight ?? 4),
+      ...(geometry.type === 'Point' && MARKER_ICON_IDS.has(properties.icon) ? { icon: properties.icon } : {}),
+      ...(geometry.type === 'LineString' && properties.arrowDirection != null
+        ? { arrowDirection: normalizeLineDirection(properties.arrowDirection) } : {}),
     },
   };
 }
 
-export async function parseImportFile(file, lang = 'zh') {
+const builtIn = new Set(['id', 'layer', 'name', 'Name', 'title', 'Title', 'description', 'Description',
+  'color', 'fillColor', 'fillOpacity', 'weight', 'icon', 'arrowDirection']);
+const csvFields = new Set(['name', 'description', '名称', '说明', 'type', 'geometry', 'longitude', 'latitude', 'layer']);
+
+function csvFeature(row, index, lang) {
+  const rawLat = row.latitude ?? row.lat ?? row.纬度;
+  const rawLng = row.longitude ?? row.lng ?? row.lon ?? row.经度;
+  let geometry;
+  if (row.geometry?.trim()) {
+    try { geometry = JSON.parse(row.geometry); } catch { return null; }
+  } else if (rawLat?.trim() && rawLng?.trim() && (!row.type || row.type === 'Point')) {
+    geometry = { type: 'Point', coordinates: [Number(rawLng), Number(rawLat)] };
+  }
+  const name = row.name || row.title || row.名称 || `${lang === 'en' ? 'Imported place' : '导入地点'} ${index + 1}`;
+  return { geometry, properties: { ...row, name, description: row.description || row.说明 || row.地址 || '' } };
+}
+
+export async function previewImportFile(file, lang = 'zh') {
   const text = await file.text();
-  const extension = file.name.split('.').pop()?.toLowerCase();
+  const extension = file.name.split('.').pop().toLowerCase();
+  const csv = extension === 'csv' || extension === 'tsv';
   let geojson;
-  if (extension === 'csv' || extension === 'tsv') {
-    const parsed = Papa.parse(text, { header: true, skipEmptyLines: true, delimiter: extension === 'tsv' ? '\t' : '' });
-    const rows = parsed.data || [];
-    const features = rows.map((row, index) => {
-      const lat = Number(row.latitude ?? row.lat ?? row.纬度);
-      const lng = Number(row.longitude ?? row.lng ?? row.lon ?? row.经度);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-      return {
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: [lng, lat] },
-        properties: {
-          ...row,
-          name: row.name || row.title || row.名称 || `${lang === 'en' ? 'Imported place' : '导入地点'} ${index + 1}`,
-          description: row.description || row.说明 || row.地址 || '',
-        },
-      };
-    }).filter(Boolean);
-    geojson = { type: 'FeatureCollection', features };
+  if (csv) {
+    const parsed = Papa.parse(text, { header: true, skipEmptyLines: 'greedy', delimiter: extension === 'tsv' ? '\t' : '' });
+    if (parsed.errors.some(error => error.code !== 'UndetectableDelimiter')) throw new Error(parsed.errors[0].message);
+    geojson = { type: 'FeatureCollection', features: parsed.data.map((row, i) => csvFeature(row, i, lang)) };
   } else if (extension === 'kml' || extension === 'gpx') {
     const xml = new DOMParser().parseFromString(text, 'text/xml');
+    if (xml.querySelector('parsererror')) throw new Error(lang === 'en' ? 'Invalid XML' : 'XML 文件格式有误');
     geojson = extension === 'kml' ? kml(xml) : gpx(xml);
   } else {
     geojson = JSON.parse(text);
   }
-  const rawFeatures = geojson.type === 'FeatureCollection' ? geojson.features : geojson.type === 'Feature' ? [geojson] : [];
-  return rawFeatures.map((feature, index) => normalizeFeature(feature, index, lang)).filter(Boolean);
+  const schema = geojson?.mapStoriesLayers;
+  const groups = new Map();
+  function group(key, name, fields = []) {
+    if (!groups.has(key)) groups.set(key, { name, fields: new Set(fields), features: [] });
+    return groups.get(key);
+  }
+  if (Array.isArray(schema)) schema.forEach((layer, i) => group(i, layer.name, layer.fields));
+  const raw = geojson?.type === 'FeatureCollection' ? geojson.features : geojson?.type === 'Feature' ? [geojson] : [];
+  let skipped = 0;
+  const counts = { Point: 0, LineString: 0, Polygon: 0 };
+  raw.forEach((item, i) => {
+    if (!validImportGeometry(item?.geometry)) { skipped++; return; }
+    const props = item.properties || {};
+    const ownLayer = Array.isArray(schema) && Number.isInteger(item.mapStoriesLayer) && groups.get(item.mapStoriesLayer);
+    const name = typeof props.layer === 'string' ? props.layer : '';
+    const layer = ownLayer || group(name, name);
+    const attributes = Object.create(null);
+    const values = ownLayer ? { ...props, ...item.mapStoriesValues } : props;
+    for (const [key, value] of Object.entries(values)) {
+      if (ownLayer ? !layer.fields.has(key) : (csv ? csvFields : builtIn).has(key)) continue;
+      layer.fields.add(key);
+      attributes[key] = value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+    }
+    layer.features.push({ ...normalizeFeature(item, i, lang), attributes });
+    counts[item.geometry.type]++;
+  });
+  return { groups: [...groups.values()].map(layer => ({ ...layer, fields: [...layer.fields] })), counts, skipped };
+}
+
+export async function parseImportFile(file, lang = 'zh') {
+  return (await previewImportFile(file, lang)).groups.flatMap(layer => layer.features);
 }
 
 export function mapToGeoJson(map) {
   return {
     type: 'FeatureCollection',
     name: map.name,
-    features: map.layers.flatMap((layer) => layer.features.map((feature) => ({
+    mapStoriesLayers: map.layers.map(layer => ({ name: layer.name, fields: (layer.columns || []).map(column => column.name) })),
+    features: map.layers.flatMap((layer, index) => layer.features.map((feature) => ({
+      mapStoriesLayer: index,
+      mapStoriesValues: Object.fromEntries(Object.entries(layerCustomGeoJsonProperties(layer, feature))
+        .filter(([name]) => builtIn.has(name) || Object.hasOwn(feature.style || {}, name))),
       type: 'Feature',
       geometry: feature.geometry,
       properties: layerCustomGeoJsonProperties(layer, feature, {
@@ -115,6 +159,10 @@ export function exportGeoJson(map) {
 
 export function exportCsv(layer) {
   downloadFile(`${layer.name}.csv`, `\uFEFF${layerCsv(layer)}`, 'text/csv;charset=utf-8');
+}
+
+export function exportMapCsv(map) {
+  downloadFile(`${map.name}.csv`, `\uFEFF${layersCsv(map.layers)}`, 'text/csv;charset=utf-8');
 }
 
 export function exportKml(map) {

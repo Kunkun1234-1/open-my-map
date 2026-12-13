@@ -1,0 +1,21 @@
+.creek-map-guide { padding: clamp(30px,6vw,84px) var(--about-gutter); border-top: 1px solid var(--paper-rule); }
+.creek-map-guide-heading, .creek-guide-workbench { max-width: 1120px; margin: 0 auto; }
+.creek-map-guide-heading h2 { margin: 0 0 28px; font: 500 clamp(28px,4vw,54px)/1.2 var(--paper-serif); }
+.creek-guide-workbench { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(0, 3fr); gap: clamp(16px,4vw,64px); align-items: start; }
+.creek-guide-workbench nav h3 { font-size: 13px; margin: 16px 0 4px; color: var(--paper-muted); }
+.creek-guide-workbench nav h3:first-child { margin-top: 10px; }
+.creek-guide-workbench nav button { border: 0; border-inline-start: 2px solid var(--paper-rule); background: transparent; padding: 6px 12px; text-align: start; }
+.creek-guide-workbench nav button[aria-current] { border-color: var(--paper-ink); background: var(--paper-hover); font-weight: 650; }
+.creek-guide-workspace { min-width: 0; }
+.creek-guide-workspace .creek-guide-live-map { position: relative; width: 100%; height: clamp(230px,36vw,400px); border: 1px solid var(--paper-rule); }
+.creek-guide-instruction { min-height: 7em; }
+.creek-guide-instruction h3 { margin: 16px 0 8px; }
+.creek-guide-instruction p { margin: 0; line-height: 1.7; }
+.creek-guide-step-actions { display: flex; justify-content: space-between; }
+.creek-guide-step-actions button { display: flex; align-items: center; gap: 6px; border: 1px solid var(--paper-rule); padding: 8px 12px; background: var(--paper-raised); }
+@media (max-width: 640px) { .creek-guide-workbench { grid-template-columns: 1fr; } .creek-guide-workbench nav { display: grid; grid-template-columns: 1fr 1fr; align-items: start; } }
+
+.creek-guide-branch ul { list-style: none; margin: 4px 0 14px 4px; padding: 0 0 0 10px; border-left: 1px solid var(--paper-rule); }
+.creek-guide-branch li { position: relative; }
+.creek-guide-branch li::before { content: ''; position: absolute; width: 8px; top: 50%; left: -10px; border-top: 1px solid var(--paper-rule); }
+.creek-guide-branch li button { border-color: transparent; }

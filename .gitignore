@@ -30,3 +30,4 @@ Thumbs.db
 .playwright-cli/
 work/
 outputs/
+generated_images/

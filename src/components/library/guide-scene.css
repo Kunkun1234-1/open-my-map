@@ -1,0 +1,131 @@
+/* Keep the editor's floating controls inside the demonstration frame. */
+.guide-scene {
+  container-type: inline-size;
+  position: relative;
+  isolation: isolate;
+  height: clamp(420px, 34vw, 492px);
+  overflow: hidden;
+  background: var(--paper-hover);
+  border: 1px solid var(--paper-rule);
+}
+.guide-frame, .guide-map, .guide-sketch, .guide-map .guide-live-map,
+.guide-advance, .guide-form-shade, .guide-editor .modal-backdrop, .guide-editor .feature-detail-backdrop {
+  position: absolute;
+  inset: 0;
+}
+.guide-frame { isolation: isolate; pointer-events: none; user-select: none; }
+.guide-frame .guide-editor, .guide-home, .guide-home .workspace-hero { height: 100%; width: 100%; }
+.guide-frame .guide-home .workspace-hero { min-height: 0; }
+.guide-frame .guide-home .workspace-hero-copy { padding: 6cqw; align-self: center; }
+.guide-frame .guide-home .workspace-hero h1 { font-size: clamp(29px, 6cqw, 48px); }
+.guide-frame .guide-home .workspace-hero-actions button { min-width: 0; padding-inline: 12px; }
+.guide-frame .guide-form-shade {
+  display: grid;
+  place-items: center;
+  background: var(--paper-scrim);
+  z-index: 2;
+}
+.guide-frame .guide-form-shade .dashboard-dialog { width: min(420px, 92%); }
+.guide-home .dialog-form input { min-width: 0; }
+.guide-editor .modal-backdrop { padding: 10px; }
+.guide-editor .modal-dialog { max-height: 100%; min-width: 0; }
+.guide-editor .modal-dialog .dialog-form { padding: 16px; }
+.guide-editor .modal-dialog .dialog-form input { min-width: 0; }
+.guide-scene .guide-editor .editor-sidebar {
+  transform: none;
+  top: 18px;
+  left: 16px;
+  right: auto;
+  bottom: auto;
+  width: min(308px, 100% - 32px);
+  height: auto;
+  max-height: calc(100% - 44px);
+  overflow: hidden;
+}
+.guide-frame .guide-editor .map-search-bar {
+  width: min(410px, 100% - 32px);
+  height: 40px;
+  inset: 16px auto auto 16px;
+}
+.guide-frame .guide-editor .drawing-toolbar { inset: 64px auto auto 16px; margin: 0; }
+.guide-frame .guide-editor .tool-instruction { inset: 108px auto auto 16px; max-width: 94%; }
+@container (min-width: 540px) {
+  .guide-frame .guide-editor .tool-instruction { inset: 62px auto auto 290px; }
+}
+.guide-scene .guide-editor .map-basemap-control { bottom: 32px; left: 16px; }
+.guide-scene .guide-editor .map-basemap-options { bottom: 0; left: 64px; max-height: 375px; }
+.guide-scene .guide-editor .map-basemap-mode-preview { height: 32px; }
+.guide-popup, .guide-draft {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--paper-outline);
+  box-shadow: 0 5px 18px #253e3320;
+  max-width: calc(100% - 30px);
+  width: max-content;
+}
+.guide-draft { top: 60%; }
+.guide-scene .my-maps-place-card { max-width: 100%; }
+.guide-editor .feature-detail-backdrop { padding: 12px; }
+.guide-scene .feature-detail-editor { height: 100%; width: min(550px, 100%); }
+.guide-scene .feature-detail-document { padding: 8px; }
+.guide-scene .feature-detail-image-body { max-width: 375px; }
+.guide-scene .feature-detail-text-editor { font-size: 14px; }
+.guide-map .guide-live-map:is([data-amap-status="missing"],[data-amap-status="error"]) { opacity: 0; }
+.guide-map:has(.guide-live-map:is([data-amap-status="loading"],[data-amap-status="ready"])) .guide-sketch { display: none; }
+.guide-map .guide-live-map { background: #efeee8; }
+.guide-preview .guide-sketch :is(polygon,polyline) { cursor: pointer; }
+.guide-advance { z-index: 1; border: none; padding: 0; background: none; }
+.guide-advance:focus-visible { outline-offset: -4px; }
+.guide-target {
+  position: absolute;
+  outline: 2px solid #ce4d28;
+  box-shadow: 0 0 0 4px #fff8;
+  border-radius: 3px;
+  color: #cc4322;
+  pointer-events: none;
+  transition: left .35s, top .35s, width .35s, height .35s;
+}
+.guide-target svg { position: absolute; right: -13px; bottom: -16px; filter: drop-shadow(0 1px 2px #0004); }
+@media (prefers-reduced-motion: no-preference) {
+  .guide-target::after { content: ""; position: absolute; inset: -3px; border: 2px solid currentColor; animation: guide-tap 1.8s ease-out 2; }
+  .guide-sketch :is(polyline,polygon) { animation: guide-trace .9s ease-out; }
+}
+@keyframes guide-tap { from { opacity: .8; } to { inset: -14px; opacity: 0; } }
+@keyframes guide-trace { from { stroke-dashoffset: 48; opacity: .2; } }
+@container (max-width: 430px) {
+  .guide-frame .guide-editor .editor-sidebar { width: calc(100% - 20px); left: 10px; }
+  .guide-frame .guide-editor .editor-sidebar .sidebar-primary-actions { padding-inline: 10px; gap: 10px; }
+  .guide-frame .guide-editor .editor-sidebar .sidebar-primary-actions button { font-size: 11px; }
+  .guide-frame .guide-editor .editor-sidebar .map-meta-panel { padding: 10px 12px; }
+  .guide-frame .guide-editor .drawing-toolbar { left: 10px; }
+  .guide-frame .guide-editor .shape-tool-menu { left: -56px; }
+  .guide-frame .guide-editor .drawing-toolbar .tool-button { width: 30px; min-width: 30px; flex-basis: 30px; }
+  .guide-scene .guide-editor .map-basemap-control { bottom: 24px; left: 8px; }
+  .guide-scene .guide-editor .map-basemap-options { bottom: 52px; left: 0; width: min(272px, 100cqw - 16px); max-height: 330px; }
+  .guide-scene .map-basemap-option-groups { padding: 7px; }
+  .guide-scene .guide-editor .map-basemap-mode-preview { height: 22px; }
+  .guide-frame .guide-home .workspace-hero h1 { font-size: 28px; }
+  .guide-frame .guide-home .workspace-hero-actions { gap: 6px; }
+  .guide-frame .guide-home .workspace-hero-actions button { padding: 7px 9px; font-size: 12px; }
+  .guide-scene .dashboard-dialog-inner { padding: 15px; }
+  .guide-scene .feature-detail-backdrop { padding: 6px; }
+  .guide-scene .feature-detail-toolbar { padding-inline: 6px; flex-wrap: wrap; }
+  .guide-scene .feature-detail-editor-header { padding: 12px 10px; }
+  .guide-scene .feature-detail-format-controls { display: none; }
+  .guide-scene .feature-detail-document-title { font-size: 16px; }
+  .guide-scene .place-card-footer { flex-wrap: wrap; height: auto; }
+  .guide-scene .draft-point-actions { flex-wrap: wrap; }
+  .guide-scene .share-link-actions { flex-wrap: wrap; }
+}
+.guide-preview .shared-map-canvas:not([data-amap-status="ready"]) { visibility: hidden; }
+.guide-preview .shared-map-stage:has(.shared-map-canvas[data-amap-status="ready"]) .guide-sketch { display: none; }
+.guide-preview .shared-map-stage:has(.shared-map-canvas:is([data-amap-status="missing"], [data-amap-status="error"]))
+  :is(.map-basemap-control, .shared-map-actions > button) { display: none; }
+.guide-scene .guide-editor .guide-palette {
+  position: absolute; top: 50%; left: 16px; transform: translateY(-50%);
+  max-width: calc(100% - 32px); z-index: 2;
+}
+.guide-scene .guide-editor .guide-palette::before { display: none; }

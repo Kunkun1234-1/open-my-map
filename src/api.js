@@ -123,6 +123,7 @@ export const api = {
   deleteLayer: (layerId, body = {}) => request(`/api/layers/${layerId}`, { method: 'DELETE', body: JSON.stringify(body) }),
   updateLayerStyle: (layerId, body) => request(`/api/layers/${layerId}/style`, { method: 'PATCH', body: JSON.stringify(body) }),
   addFeature: (layerId, body) => request(`/api/layers/${layerId}/features`, { method: 'POST', body: JSON.stringify(body) }),
+  importLayers: (mapId, body) => request(`/api/maps/${mapId}/import`, { method: 'POST', body: JSON.stringify(body) }),
   importFeatures: (layerId, body) => request(`/api/layers/${layerId}/features/bulk`, { method: 'POST', body: JSON.stringify(body) }),
   updateFeature: (featureId, body) => request(`/api/features/${featureId}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteFeature: (featureId, body = {}) => request(`/api/features/${featureId}`, { method: 'DELETE', body: JSON.stringify(body) }),

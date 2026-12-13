@@ -329,6 +329,23 @@ function buildController(AMap, map, registry, reportZoom, options = {}) {
       const rect = map.getContainer().getBoundingClientRect();
       return pixel ? { x: rect.left + pixel.x, y: rect.top + pixel.y } : null;
     },
+    // A layer sharing the map's box needs local pixels. Reading client rects
+    // per point also risks mixing two viewport sizes during a resize.
+    project(coordinates) {
+      return map.lngLatToContainer(displayPosition(coordinates));
+    },
+    watchProjection(update) {
+      const events = ['mapmove', 'moveend', 'zoomchange', 'zoomend', 'resize', 'complete'];
+      let frame;
+      const schedule = () => {
+        if (!frame) frame = requestAnimationFrame(() => { frame = null; update(); });
+      };
+      events.forEach(name => map.on(name, schedule));
+      return () => {
+        if (frame) cancelAnimationFrame(frame);
+        events.forEach(name => map.off(name, schedule));
+      };
+    },
     setView(coordinates, zoom = map.getZoom(), { immediate = false } = {}) {
       beginMove();
       const position = displayPosition(coordinates);
@@ -468,6 +485,7 @@ function showBaseLayerSet(map, layerSet, baseMapKey, features) {
 
 export default function AmapMap({
   thumbnail = false,
+  scrollWheel = true,
   activeTool = '',
   editable = false,
   editingFeatureId = null,
@@ -640,7 +658,7 @@ export default function AmapMap({
         animateEnable: !thumbnail && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
         dragEnable: !thumbnail,
         zoomEnable: !thumbnail,
-        scrollWheel: !thumbnail,
+        scrollWheel: !thumbnail && scrollWheel,
         touchZoom: !thumbnail,
         doubleClickZoom: false,
         keyboardEnable: !thumbnail,
