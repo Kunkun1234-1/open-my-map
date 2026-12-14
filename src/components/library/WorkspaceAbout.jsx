@@ -4,7 +4,7 @@ import AboutPageNav from './AboutPageNav.jsx';
 import AboutOpening from './AboutOpening.jsx';
 import './workspace-about.css';
 
-const citationUrl = import.meta.env.VITE_PUBLIC_SITE_URL || 'https://github.com/Kunkun1234-1/open-my-map';
+const citationUrl = import.meta.env.VITE_PUBLIC_SITE_URL || 'https://www.mapstory.site';
 
 export default function WorkspaceAbout({ t, lang, onMenu }) {
   const text = (zh, en) => lang === 'en' ? en : zh;
@@ -57,7 +57,7 @@ export default function WorkspaceAbout({ t, lang, onMenu }) {
           <p>{text('联系邮箱', 'Contact email')} <a href="mailto:wangll3@sustech.edu.cn">wangll3@sustech.edu.cn</a></p>
           <h3>{text('版权说明', 'Terms of use')}</h3>
           <p>{text('本工具对外免费使用。使用时请按以下格式引用，不得用于商业用途。因服务器空间有限，若后续使用者过多，可能会设置使用限制。', 'This tool is free to use for non-commercial purposes. Please cite it as shown below. Usage limits may be introduced if demand exceeds available server capacity.')}</p>
-          <p className="about-citation">Wang, L, &amp; Wang, K (2026). <i>Map Stories.</i> <a href={citationUrl}>{citationUrl}</a></p>
+          <p className="about-citation">Wang, L, &amp; Wang, K (2026). <i>Mapstory.</i> <a href={citationUrl}>{citationUrl}</a></p>
         </div>
       </section>
     </article>
