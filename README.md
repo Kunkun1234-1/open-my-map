@@ -92,6 +92,8 @@ npm run preview:public
 
 预览源站监听 `127.0.0.1:8080`，同时处理前端页面、注册登录、地图 API、媒体和 `/ws` 实时协作。首次使用时注册普通账户并创建项目，即可新建地图。数据库和上传文件保存在 `data/public-preview/storage/`；重新构建只更新 `data/public-preview/site/`。预览不加载本地演示账户，`/admin` 和 `/api/admin` 均返回 404。
 
+正式站如需启用数据管理，构建前设置 `VITE_ENABLE_ADMIN=1`，服务端设置 `OPEN_MY_MAP_ENABLE_ADMIN=1`，并将明确指定的已注册账号设为 `admin`。此配置保留公开部署模式的演示账号禁用和高德安全代理；管理 API 只接受已登录且启用的管理员账号，不接受 `x-admin-key` 管理口令。普通用户不会显示数据管理入口，直接访问管理 API 返回 403，未登录访问返回 401。
+
 在另一个终端启动 `cloudflared tunnel --url http://127.0.0.1:8080`，将它打印的 HTTPS 地址分享给访客。若现有隧道已指向同一端口，保持该隧道运行即可。仅用静态文件服务托管构建目录无法处理注册、登录或地图写入。[Cloudflare 临时隧道说明](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
 
 高德地图预览沿用项目的 Web JS Key。`VITE_AMAP_KEY` 和 `VITE_AMAP_SECURITY_JS_CODE` 可通过环境变量或项目根目录的 `.env.local` 设置。浏览器通过同源 `/_AMapService` 请求地图服务，由服务端附上安全密钥。若 Key 设置了域名白名单，需要在高德控制台加入当前隧道域名。

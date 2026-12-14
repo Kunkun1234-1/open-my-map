@@ -12,12 +12,13 @@ import { initializeNavigation, navigate } from './navigation.js';
 export { navigate } from './navigation.js';
 
 export const PUBLIC_PREVIEW = import.meta.env.MODE === 'public-preview';
-const AdminConsole = PUBLIC_PREVIEW ? null : lazy(() => import('./components/AdminConsole.jsx'));
+export const ADMIN_ENABLED = !PUBLIC_PREVIEW || import.meta.env.VITE_ENABLE_ADMIN === '1';
+const AdminConsole = ADMIN_ENABLED ? lazy(() => import('./components/AdminConsole.jsx')) : null;
 
 function parseRoute(pathname) {
   const editorMatch = pathname.match(/^\/maps\/(\d+)/);
   const publicMatch = pathname.match(/^\/view\/([^/]+)/);
-  if (!PUBLIC_PREVIEW && pathname.startsWith('/admin')) return { page: 'admin' };
+  if (ADMIN_ENABLED && pathname.startsWith('/admin')) return { page: 'admin' };
   if (pathname === '/login') return { page: 'login' };
   if (pathname === '/forgot-password') return { page: 'forgot' };
   if (pathname === '/reset-password') {
@@ -53,7 +54,12 @@ function Router() {
   if (route.page === 'reset') return <PasswordRecoveryPage key={'reset-' + (route.token || '')} reset token={route.token} />;
   if (route.page === 'login') return <LoginPage />;
   if (route.page === 'me') return <ProfilePage />;
-  if (route.page === 'admin' && AdminConsole) return <Suspense fallback={<div className="loading-state">{t('common.loading')}</div>}><AdminConsole /></Suspense>;
+  if (route.page === 'admin' && AdminConsole) {
+    if (PUBLIC_PREVIEW && loading) return <div className="loading-state">{t('common.loading')}</div>;
+    if (PUBLIC_PREVIEW && !user) return <LoginPage />;
+    if (PUBLIC_PREVIEW && user.role !== 'admin') return <div className="loading-state" role="alert">{t('admin.accessDenied')}</div>;
+    return <Suspense fallback={<div className="loading-state">{t('common.loading')}</div>}><AdminConsole /></Suspense>;
+  }
   if (route.page === 'public') return <PublicView token={route.token} />;
   if (loading) return <div className="loading-state">{t('common.loading')}</div>;
   if (!user) return <LoginPage />;

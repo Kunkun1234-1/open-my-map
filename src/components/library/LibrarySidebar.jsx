@@ -7,11 +7,9 @@ import {
   Shield,
   X,
 } from 'lucide-react';
-import { navigate } from '../../App.jsx';
+import { ADMIN_ENABLED, navigate } from '../../App.jsx';
 import { LanguageSwitch } from '../../i18n/index.jsx';
 import './sidebar-groups.css';
-
-const PUBLIC_PREVIEW = import.meta.env.MODE === 'public-preview';
 
 function storageKey(userId) {
   return `open-my-map-sidebar-groups:${userId || 'anonymous'}`;
@@ -232,7 +230,7 @@ export default function LibrarySidebar({
         <div className="dashboard-sidebar-bottom">
           <div className="dashboard-sidebar-utilities">
             <LanguageSwitch />
-            {!PUBLIC_PREVIEW && user?.role === 'admin' ? (
+            {ADMIN_ENABLED && user?.role === 'admin' ? (
               <button
                 className="icon-button"
                 onClick={() => navigate('/admin')}

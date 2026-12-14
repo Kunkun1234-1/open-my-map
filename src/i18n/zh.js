@@ -348,6 +348,7 @@ export const zh = {
     back: '上一页',
   },
   admin: {
+    accessDenied: '需要管理员权限才能访问数据管理。',
     brand: '数据管理',
     overview: '概览',
     users: '用户',

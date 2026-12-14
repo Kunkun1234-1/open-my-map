@@ -40,6 +40,7 @@ import { detailImageOptions, detailTextOptions, readFeatureDetailCanvasPosition 
 
 const app = express();
 const publicPreview = process.env.OPEN_MY_MAP_PUBLIC_PREVIEW === '1';
+const adminEnabled = !publicPreview || process.env.OPEN_MY_MAP_ENABLE_ADMIN === '1';
 const host = publicPreview ? '127.0.0.1' : '0.0.0.0';
 const port = Number(process.env.PORT || 4173);
 const ADMIN_KEY = process.env.OPEN_MY_MAP_ADMIN_KEY || 'omm-admin-2026';
@@ -89,7 +90,7 @@ if (publicPreview) {
     res.set('Cache-Control', 'private, no-store');
     next();
   });
-  app.use(['/admin', '/api/admin'], (_req, res) => res.sendStatus(404));
+  if (!adminEnabled) app.use(['/admin', '/api/admin'], (_req, res) => res.sendStatus(404));
   const credentials = loadPublicPreviewAMapCredentials();
   if (credentials.key && credentials.securityJsCode) {
     app.use('/_AMapService', createPublicPreviewAMapProxy(credentials));
@@ -1884,7 +1885,7 @@ app.use('/api/admin', (req, res, next) => {
   // 1) 已登录的数据管理员直接放行。
   if (req.user?.role === 'admin') return next();
   // 2) 引导/应急：通过环境变量口令放行（仅限非默认口令，避免公网误开放）。
-  if (ADMIN_KEY !== 'omm-admin-2026' && req.get('x-admin-key') === ADMIN_KEY) return next();
+  if (!publicPreview && ADMIN_KEY !== 'omm-admin-2026' && req.get('x-admin-key') === ADMIN_KEY) return next();
   if (!req.user) return res.status(401).json({ error: '请先登录数据管理员账号' });
   return res.status(403).json({ error: '需要数据管理员权限' });
 });
@@ -2029,7 +2030,7 @@ if (existsSync(dist)) {
     },
   }));
   const pages = publicPreview
-    ? /^\/(?:login|forgot-password|reset-password|me|maps\/\d+|view\/[\w-]+)?\/?$/
+    ? /^\/(?:admin|login|forgot-password|reset-password|me|maps\/\d+|view\/[\w-]+)?\/?$/
     : /.*/;
   app.get(pages, (req, res, next) => {
     if (req.path.startsWith('/api/')) return next();

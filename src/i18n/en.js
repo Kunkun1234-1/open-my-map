@@ -348,6 +348,7 @@ export const en = {
     back: 'Previous page',
   },
   admin: {
+    accessDenied: 'Administrator access is required to manage site data.',
     brand: 'Admin',
     overview: 'Overview',
     users: 'Users',
