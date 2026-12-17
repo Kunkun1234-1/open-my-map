@@ -218,3 +218,56 @@
 
 .about-manifesto-links { display: flex; align-items: baseline; gap: 12px 22px; flex-wrap: wrap; }
 .about-guide-jump { color: #943c28; text-underline-offset: 6px; font-size: 14px; }
+
+.about-disclaimer { anchor-name: --disclaimer; }
+.disclaimer-trigger {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: #943c28;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.about-disclaimer h3 .disclaimer-trigger { color: inherit; text-decoration: none; }
+.disclaimer-trigger:is(:hover, :focus-visible) { color: #943c28; text-decoration: underline; }
+#about-disclaimer {
+  width: min(590px, 100vw - 32px);
+  max-height: min(80dvh, 680px);
+  padding: 0 26px 20px;
+  border: 1px solid var(--paper-rule);
+  background: var(--paper-raised);
+  color: var(--paper-ink);
+  box-shadow: 0 10px 36px rgb(48 41 29 / 16%);
+  font-size: 14px;
+  overscroll-behavior: contain;
+}
+#about-disclaimer header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--paper-raised);
+  border-bottom: 1px solid var(--paper-rule);
+  margin-bottom: 16px;
+  padding: 8px 0;
+}
+#about-disclaimer h4 { margin: 0; font-size: 17px; }
+#about-disclaimer .icon-button { margin-right: -10px; }
+#about-disclaimer p:last-child { margin-bottom: 0; }
+@supports (position-area: top) {
+  @media (min-width: 641px) {
+    #about-disclaimer {
+      position-anchor: --disclaimer;
+      position-area: top;
+      inset: auto;
+      margin: 0;
+      max-height: min(80dvh, 100% - 16px);
+      width: anchor-size(width);
+    }
+  }
+}
+@media (max-width: 640px) {
+  #about-disclaimer { padding: 0 18px 18px; }
+  #about-disclaimer::backdrop { background: var(--paper-scrim); }
+}

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import AboutDisclaimer from './AboutDisclaimer.jsx';
 import AboutMapGuide from './AboutMapGuide.jsx';
 import AboutPageNav from './AboutPageNav.jsx';
 import AboutOpening from './AboutOpening.jsx';
@@ -60,9 +61,16 @@ export default function WorkspaceAbout({ t, lang, onMenu }) {
             '本项目受国家自然科学基金青年基金项目《设施-社会视角下城市轨道交通的“再地方”：表征、机制与效应》和深圳市高等院校稳定支持计划面上项目《移动性视角下临深地区跨城通勤者的社会-空间实践：特征、逻辑与意义》资助。特此致谢。',
             'We gratefully acknowledge support from the Young Scientists Fund of the National Natural Science Foundation of China for “‘Re-placing’ Urban Rail Transit from an Infrastructure–Society Perspective: Representations, Mechanisms and Effects” and from the Shenzhen Stable Support Program for Higher Education Institutions for the general project “Socio-Spatial Practices of Cross-City Commuters in Areas Bordering Shenzhen: Characteristics, Logic and Meaning from a Mobilities Perspective.”',
           )}</p>
-          <h3>{text('版权说明', 'Terms of use')}</h3>
-          <p>{text('本工具对外免费使用。使用时请按以下格式引用，不得用于商业用途。因服务器空间有限，若后续使用者过多，可能会设置使用限制。', 'This tool is free to use for non-commercial purposes. Please cite it as shown below. Usage limits may be introduced if demand exceeds available server capacity.')}</p>
-          <p className="about-citation">Wang, L, &amp; Wang, K (2026). <i>Mapstory.</i> <a href={citationUrl}>{citationUrl}</a></p>
+          <h3>{text('版权说明', 'Copyright and citation')}</h3>
+          <p>{text(
+            '本工具对外免费开放使用，仅限非商业用途，包括个人学习、研究、欣赏，以及不以营利为目的的教学、学术交流等。使用本工具时，请按照以下格式进行引用。因服务器空间有限，若后续使用人数过多，可能会设置使用限制，敬请理解。',
+            'This tool is freely available for non-commercial use only, including personal study, research and enjoyment, as well as non-profit teaching and academic exchange. Please cite the tool in the format below. If the number of users grows beyond our server’s storage capacity, we may need to introduce usage limits. Thank you for your understanding.',
+          )}</p>
+          <p className="about-citation">{lang === 'en'
+            ? <>Wang, L., &amp; Wang, K. (2026). <i>Mapstory.</i> <a href={citationUrl}>{citationUrl}</a></>
+            : <>王莉莉, 王坤. Mapstory[EB/OL]. (2026) [引用日期]. <a href={citationUrl}>{citationUrl}</a>.</>}
+          </p>
+          <AboutDisclaimer lang={lang} />
         </div>
       </section>
     </article>
